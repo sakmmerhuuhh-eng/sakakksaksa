@@ -610,7 +610,7 @@ async def admin_callback(callback: CallbackQuery):
 # ADMIN INPUT
 # =====================================================
 
-@dp.message(F.text)
+@dp.message(F.text & ~F.text.startswith("/"))
 async def admin_text_input(message: Message):
 
     user_id = message.from_user.id
