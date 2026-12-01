@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-BOT_TOKEN = os.getenv("9145495371:AAGavzh4VGX2zEW0znes8P7BLQACKBFgrDs")
+BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 DB_PATH = "tradenft.db"
 
