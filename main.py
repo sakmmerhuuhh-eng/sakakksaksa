@@ -1,18 +1,13 @@
 
 import asyncio
-import html
 import logging
 import os
 import re
-
-from decimal import Decimal, InvalidOperation
-from urllib.parse import urlparse
+from datetime import datetime, timezone
 
 import aiosqlite
-
 from aiogram import Bot, Dispatcher, F
-from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode, ChatType
+from aiogram.enums import ChatType, ParseMode
 from aiogram.filters import Command
 from aiogram.types import (
     Message,
@@ -21,1314 +16,642 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InlineKeyboardButton,
 )
+from aiogram.client.default import DefaultBotProperties
+from aiogram.exceptions import TelegramAPIError
+from dotenv import load_dotenv
 
-# =====================================================
-# CONFIG
-# =====================================================
+load_dotenv()
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "9145495371:AAGavzh4VGX2zEW0znes8P7BLQACKBFgrDs")
-ADMIN_USERNAME = "zfthg"
-ADMIN_ID = int(os.getenv("ADMIN_ID", "0") or "0")
+BOT_TOKEN = os.getenv("9145495371:AAGavzh4VGX2zEW0znes8P7BLQACKBFgrDs")
+ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
+DB_PATH = "tradenft.db"
 
-DB_NAME = "offers.db"
+if not BOT_TOKEN:
+    raise RuntimeError("Укажи BOT_TOKEN в .env")
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s"
-)
-
-log = logging.getLogger("NFTOfferBot")
+logging.basicConfig(level=logging.INFO)
 
 bot = Bot(
     token=BOT_TOKEN,
-    default=DefaultBotProperties(
-        parse_mode=ParseMode.HTML
-    )
+    default=DefaultBotProperties(parse_mode=ParseMode.HTML),
 )
-
 dp = Dispatcher()
 
-# Состояния ввода администратора
-admin_waiting = {}
 
-
-# =====================================================
-# DATABASE
-# =====================================================
+# ---------------- DATABASE ----------------
 
 async def init_db():
-
-    async with aiosqlite.connect(DB_NAME) as db:
-
-        await db.executescript("""
-        CREATE TABLE IF NOT EXISTS users (
-            user_id INTEGER PRIMARY KEY,
-            username TEXT,
-            full_name TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS admins (
-            user_id INTEGER PRIMARY KEY
-        );
-
-        CREATE TABLE IF NOT EXISTS allowed_users (
-            user_id INTEGER PRIMARY KEY,
-            username TEXT,
-            added_by INTEGER
-        );
-
-        CREATE TABLE IF NOT EXISTS connections (
-            connection_id TEXT PRIMARY KEY,
-            owner_id INTEGER,
-            username TEXT,
-            enabled INTEGER DEFAULT 1,
-            can_reply INTEGER DEFAULT 0
-        );
-
-        CREATE TABLE IF NOT EXISTS business_chats (
-            connection_id TEXT,
-            chat_id INTEGER,
-            username TEXT,
-            full_name TEXT,
-            last_message TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (connection_id, chat_id)
-        );
-
-        CREATE TABLE IF NOT EXISTS offers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            connection_id TEXT,
-            owner_id INTEGER,
-            buyer_id INTEGER,
-            buyer_username TEXT,
-            buyer_name TEXT,
-            chat_id INTEGER,
-            message_id INTEGER,
-            nft_url TEXT,
-            nft_name TEXT,
-            amount TEXT,
-            currency TEXT,
-            status TEXT DEFAULT 'pending',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS connections (
+                connection_id TEXT PRIMARY KEY,
+                owner_id INTEGER NOT NULL,
+                owner_username TEXT,
+                owner_name TEXT,
+                is_enabled INTEGER DEFAULT 1,
+                can_reply INTEGER DEFAULT 0
+            )
         """)
 
-        if ADMIN_ID:
-            await db.execute(
-                "INSERT OR IGNORE INTO admins (user_id) VALUES (?)",
-                (ADMIN_ID,)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS business_chats (
+                connection_id TEXT NOT NULL,
+                chat_id INTEGER NOT NULL,
+                username TEXT,
+                first_name TEXT,
+                last_incoming INTEGER NOT NULL,
+                PRIMARY KEY (connection_id, chat_id)
             )
-
-        await db.commit()
-
-    log.info("Database initialized")
-
-
-# =====================================================
-# USERS AND ACCESS
-# =====================================================
-
-async def save_user(user):
-
-    if not user:
-        return
-
-    async with aiosqlite.connect(DB_NAME) as db:
+        """)
 
         await db.execute("""
-        INSERT OR REPLACE INTO users
-        (user_id, username, full_name)
-        VALUES (?, ?, ?)
-        """, (
-            user.id,
-            user.username,
-            user.full_name
-        ))
-
-        # Первичная регистрация главного администратора
-        if (user.username or "").lower() == ADMIN_USERNAME.lower():
-
-            await db.execute(
-                "INSERT OR IGNORE INTO admins (user_id) VALUES (?)",
-                (user.id,)
+            CREATE TABLE IF NOT EXISTS offers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                connection_id TEXT NOT NULL,
+                owner_id INTEGER NOT NULL,
+                owner_username TEXT,
+                owner_name TEXT,
+                seller_id INTEGER NOT NULL,
+                seller_username TEXT,
+                seller_name TEXT,
+                chat_id INTEGER NOT NULL,
+                message_id INTEGER,
+                nft_url TEXT NOT NULL,
+                nft_name TEXT NOT NULL,
+                amount TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                status TEXT DEFAULT 'pending',
+                created_at INTEGER NOT NULL
             )
-
-            log.info("Main admin registered: %s", user.id)
+        """)
 
         await db.commit()
 
 
-async def is_admin(user_id):
+# ---------------- HELPERS ----------------
 
-    async with aiosqlite.connect(DB_NAME) as db:
-
-        cur = await db.execute(
-            "SELECT 1 FROM admins WHERE user_id = ?",
-            (user_id,)
-        )
-
-        return await cur.fetchone() is not None
+def now_ts():
+    return int(datetime.now(timezone.utc).timestamp())
 
 
-async def is_allowed(user_id):
-
-    if await is_admin(user_id):
-        return True
-
-    async with aiosqlite.connect(DB_NAME) as db:
-
-        cur = await db.execute(
-            "SELECT 1 FROM allowed_users WHERE user_id = ?",
-            (user_id,)
-        )
-
-        return await cur.fetchone() is not None
+def clean_username(username):
+    if not username:
+        return None
+    return username.lstrip("@").lower()
 
 
-async def get_connection(connection_id):
+def parse_nft_link(url):
+    """
+    Пример:
+    https://t.me/nft/StellarRocket-110699
+    """
+    match = re.search(r"t\.me/nft/([^/?]+)", url)
 
-    async with aiosqlite.connect(DB_NAME) as db:
+    if not match:
+        return None
 
+    return match.group(1)
+
+
+def format_currency(currency):
+    return "⭐" if currency == "star" else "💎"
+
+
+async def get_connection(owner_id):
+    async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
 
-        cur = await db.execute(
-            "SELECT * FROM connections WHERE connection_id = ?",
-            (connection_id,)
-        )
+        cursor = await db.execute("""
+            SELECT * FROM connections
+            WHERE owner_id = ? AND is_enabled = 1 AND can_reply = 1
+            ORDER BY rowid DESC
+            LIMIT 1
+        """, (owner_id,))
 
-        return await cur.fetchone()
+        return await cursor.fetchone()
 
 
-async def get_user_connection(user_id):
+async def get_seller(connection_id, username):
+    username = clean_username(username)
 
-    async with aiosqlite.connect(DB_NAME) as db:
-
+    async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
 
-        cur = await db.execute("""
-        SELECT *
-        FROM connections
-        WHERE owner_id = ?
-        AND enabled = 1
-        AND can_reply = 1
-        ORDER BY rowid DESC
-        LIMIT 1
-        """, (user_id,))
+        cursor = await db.execute("""
+            SELECT * FROM business_chats
+            WHERE connection_id = ?
+            AND LOWER(username) = ?
+            ORDER BY last_incoming DESC
+            LIMIT 1
+        """, (connection_id, username))
 
-        return await cur.fetchone()
+        return await cursor.fetchone()
 
 
 async def get_offer(offer_id):
-
-    async with aiosqlite.connect(DB_NAME) as db:
-
+    async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
 
-        cur = await db.execute(
+        cursor = await db.execute(
             "SELECT * FROM offers WHERE id = ?",
             (offer_id,)
         )
 
-        return await cur.fetchone()
+        return await cursor.fetchone()
 
-
-# =====================================================
-# NFT PARSER
-# =====================================================
-
-def parse_nft(url):
-
-    parsed = urlparse(url)
-
-    if parsed.scheme != "https":
-        raise ValueError("Используй HTTPS-ссылку.")
-
-    if parsed.netloc.lower() not in ("t.me", "www.t.me"):
-        raise ValueError("Поддерживаются только Telegram-ссылки.")
-
-    parts = parsed.path.strip("/").split("/")
-
-    if len(parts) != 2 or parts[0].lower() != "nft":
-        raise ValueError(
-            "Формат ссылки: https://t.me/nft/Название-123"
-        )
-
-    slug = parts[1]
-
-    if not re.fullmatch(r"[a-zA-Z0-9_-]+", slug):
-        raise ValueError("Некорректный NFT slug.")
-
-    match = re.match(r"^(.+?)[_-](\d+)$", slug)
-
-    if match:
-
-        model = (
-            match.group(1)
-            .replace("_", " ")
-            .replace("-", " ")
-        )
-
-        return f"{model} #{match.group(2)}"
-
-    return slug.replace("_", " ").replace("-", " ")
-
-
-def validate_amount(value, currency):
-
-    try:
-        amount = Decimal(value)
-    except InvalidOperation:
-        raise ValueError("Некорректная сумма.")
-
-    if not amount.is_finite() or amount <= 0:
-        raise ValueError("Сумма должна быть больше нуля.")
-
-    if amount > Decimal("1000000000"):
-        raise ValueError("Слишком большая сумма.")
-
-    if currency == "star":
-        if amount != amount.to_integral_value():
-            raise ValueError("Количество Stars должно быть целым.")
-
-    elif currency == "ton":
-        if amount.as_tuple().exponent < -9:
-            raise ValueError("TON поддерживает максимум 9 знаков после точки.")
-
-    return amount
-
-
-def currency_emoji(currency):
-
-    return "⭐" if currency == "star" else "💎"
-
-
-# =====================================================
-# KEYBOARDS
-# =====================================================
 
 def offer_keyboard(offer_id):
-
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="✓ Принять",
-                    callback_data=f"accept:{offer_id}"
-                ),
-                InlineKeyboardButton(
-                    text="✕ Отклонить",
-                    callback_data=f"decline:{offer_id}"
-                )
-            ]
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="✅ Принять",
+                callback_data=f"accept:{offer_id}"
+            ),
+            InlineKeyboardButton(
+                text="❌ Отклонить",
+                callback_data=f"decline:{offer_id}"
+            )
         ]
-    )
+    ])
 
 
-def accepted_keyboard(offer_id, owner_id, owner_username):
-
+def accepted_keyboard(owner_username, owner_id):
     if owner_username:
-
-        url = f"https://t.me/{owner_username}"
-
+        profile_url = f"https://t.me/{owner_username}"
     else:
+        profile_url = f"tg://user?id={owner_id}"
 
-        url = f"tg://user?id={owner_id}"
-
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="Передать покупателю",
-                    url=url
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="Как передать?",
-                    callback_data=f"help:{offer_id}"
-                )
-            ]
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="👤 Передать покупателю",
+                url=profile_url
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="❔ Как передать NFT?",
+                callback_data="transfer_help"
+            )
         ]
-    )
+    ])
 
 
-def admin_keyboard():
-
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="➕ Добавить пользователя",
-                    callback_data="admin:add"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="➖ Удалить пользователя",
-                    callback_data="admin:remove"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="👥 Список пользователей",
-                    callback_data="admin:list"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="📊 Статистика",
-                    callback_data="admin:stats"
-                )
-            ]
-        ]
-    )
-
-
-# =====================================================
-# START
-# =====================================================
+# ---------------- START / HELP ----------------
 
 @dp.message(Command("start"))
-async def cmd_start(message: Message):
+async def start_handler(message: Message):
+    if message.from_user.id != ADMIN_ID:
+        return await message.answer("⛔ Нет доступа.")
 
-    await save_user(message.from_user)
-
-    if await is_admin(message.from_user.id):
-
-        text = (
-            "👑 <b>NFT Offer Bot</b>\n\n"
-            "Привет, главный администратор!\n\n"
-            "Используй /admin для управления ботом.\n\n"
-            "Команда создания оффера:\n"
-            "<code>/off @username ссылка сумма star/ton</code>"
-        )
-
-    elif await is_allowed(message.from_user.id):
-
-        text = (
-            "👋 <b>NFT Offer Bot</b>\n\n"
-            "Твой доступ активен.\n\n"
-            "Для начала работы подключи свой "
-            "Telegram Business к боту.\n\n"
-            "Используй /help для получения инструкций."
-        )
-
-    else:
-
-        text = (
-            "👋 <b>NFT Offer Bot</b>\n\n"
-            "У тебя пока нет доступа.\n\n"
-            "Обратись к администратору."
-        )
-
-    await message.answer(text)
+    await message.answer(
+        "👋 <b>TradeNftSellerBot</b>\n\n"
+        "Бот для отправки NFT-офферов через твой Telegram Business.\n\n"
+        "<b>Команда:</b>\n"
+        "<code>/off @username NFT_LINK сумма star/ton</code>\n\n"
+        "<b>Пример:</b>\n"
+        "<code>/off @username "
+        "https://t.me/nft/StellarRocket-110699 1500 ton</code>\n\n"
+        "Используй /status для проверки подключения."
+    )
 
 
 @dp.message(Command("help"))
-async def cmd_help(message: Message):
-
-    await save_user(message.from_user)
-
-    await message.answer(
-        "📖 <b>Инструкция</b>\n\n"
-        "<b>Создание оффера:</b>\n"
-        "<code>/off @username NFT_LINK AMOUNT star/ton</code>\n\n"
-        "<b>Пример:</b>\n"
-        "<code>/off @username https://t.me/nft/StellarRocket-110699 1500 ton</code>\n\n"
-        "<b>Валюты:</b>\n"
-        "⭐ star — Telegram Stars\n"
-        "💎 ton — TON\n\n"
-        "Человек должен предварительно написать "
-        "твоему Business-аккаунту."
-    )
-
-
-# =====================================================
-# ADMIN PANEL
-# =====================================================
-
-@dp.message(Command("admin"))
-async def cmd_admin(message: Message):
-
-    await save_user(message.from_user)
-
-    if not await is_admin(message.from_user.id):
-
-        await message.answer("⛔ Доступ запрещён.")
-
+async def help_handler(message: Message):
+    if message.from_user.id != ADMIN_ID:
         return
 
     await message.answer(
-        "👑 <b>Панель администратора</b>\n\n"
-        "Управление доступом пользователей.",
-        reply_markup=admin_keyboard()
+        "<b>Команды TradeNftSellerBot</b>\n\n"
+        "/off — отправить NFT-оффер\n"
+        "/status — проверить Business-подключение\n"
+        "/help — помощь\n\n"
+        "<b>Формат:</b>\n"
+        "<code>/off @username NFT_LINK сумма star/ton</code>"
     )
 
 
-@dp.callback_query(F.data.startswith("admin:"))
-async def admin_callback(callback: CallbackQuery):
-
-    if not await is_admin(callback.from_user.id):
-
-        await callback.answer("Нет доступа.", show_alert=True)
-
-        return
-
-    action = callback.data.split(":")[1]
-
-    if action == "add":
-
-        admin_waiting[callback.from_user.id] = "add"
-
-        await callback.message.answer(
-            "➕ <b>Добавление пользователя</b>\n\n"
-            "Отправь его Telegram ID или @username.\n\n"
-            "Важно: пользователь должен предварительно "
-            "запустить бота через /start."
-        )
-
-    elif action == "remove":
-
-        async with aiosqlite.connect(DB_NAME) as db:
-
-            cur = await db.execute("""
-            SELECT user_id, username
-            FROM allowed_users
-            ORDER BY user_id
-            """)
-
-            users = await cur.fetchall()
-
-        if not users:
-
-            await callback.message.answer(
-                "Список разрешённых пользователей пуст."
-            )
-
-        else:
-
-            buttons = []
-
-            for user_id, username in users:
-
-                buttons.append([
-                    InlineKeyboardButton(
-                        text=f"❌ {username or user_id}",
-                        callback_data=f"remove:{user_id}"
-                    )
-                ])
-
-            await callback.message.answer(
-                "Выбери пользователя для удаления:",
-                reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=buttons
-                )
-            )
-
-    elif action == "list":
-
-        async with aiosqlite.connect(DB_NAME) as db:
-
-            cur = await db.execute("""
-            SELECT user_id, username
-            FROM allowed_users
-            ORDER BY user_id
-            """)
-
-            users = await cur.fetchall()
-
-        if not users:
-
-            text = "Список пользователей пуст."
-
-        else:
-
-            lines = []
-
-            for user_id, username in users:
-
-                name = f"@{username}" if username else str(user_id)
-
-                lines.append(
-                    f"• {html.escape(name)} — "
-                    f"<code>{user_id}</code>"
-                )
-
-            text = (
-                "👥 <b>Пользователи с доступом:</b>\n\n"
-                + "\n".join(lines)
-            )
-
-        await callback.message.answer(text)
-
-    elif action == "stats":
-
-        async with aiosqlite.connect(DB_NAME) as db:
-
-            total_users = await (
-                await db.execute(
-                    "SELECT COUNT(*) FROM users"
-                )
-            ).fetchone()
-
-            total_allowed = await (
-                await db.execute(
-                    "SELECT COUNT(*) FROM allowed_users"
-                )
-            ).fetchone()
-
-            total_offers = await (
-                await db.execute(
-                    "SELECT COUNT(*) FROM offers"
-                )
-            ).fetchone()
-
-            accepted = await (
-                await db.execute(
-                    "SELECT COUNT(*) FROM offers WHERE status='accepted'"
-                )
-            ).fetchone()
-
-            declined = await (
-                await db.execute(
-                    "SELECT COUNT(*) FROM offers WHERE status='declined'"
-                )
-            ).fetchone()
-
-        await callback.message.answer(
-            "📊 <b>Статистика</b>\n\n"
-            f"Пользователей: <b>{total_users[0]}</b>\n"
-            f"С доступом: <b>{total_allowed[0]}</b>\n"
-            f"Всего офферов: <b>{total_offers[0]}</b>\n"
-            f"Принято: <b>{accepted[0]}</b>\n"
-            f"Отклонено: <b>{declined[0]}</b>"
-        )
-
-    await callback.answer()
-
-
-# =====================================================
-# ADMIN INPUT
-# =====================================================
-
-@dp.message(F.text & ~F.text.startswith("/"))
-async def admin_text_input(message: Message):
-
-    user_id = message.from_user.id
-
-    if user_id not in admin_waiting:
-        return
-
-    if not await is_admin(user_id):
-
-        admin_waiting.pop(user_id, None)
-
-        return
-
-    action = admin_waiting.pop(user_id)
-
-    if action != "add":
-        return
-
-    value = message.text.strip()
-
-    value = value.removeprefix("https://t.me/")
-    value = value.removeprefix("http://t.me/")
-    value = value.lstrip("@")
-
-    async with aiosqlite.connect(DB_NAME) as db:
-
-        if value.isdigit():
-
-            cur = await db.execute(
-                "SELECT user_id, username FROM users WHERE user_id = ?",
-                (int(value),)
-            )
-
-        else:
-
-            cur = await db.execute("""
-            SELECT user_id, username
-            FROM users
-            WHERE LOWER(username) = LOWER(?)
-            """, (value,))
-
-        target = await cur.fetchone()
-
-        if not target:
-
-            await message.answer(
-                "❌ Пользователь не найден.\n\n"
-                "Пусть сначала отправит боту /start."
-            )
-
-            return
-
-        target_id, target_username = target
-
-        if await is_admin(target_id):
-
-            await message.answer(
-                "Этот пользователь уже является администратором."
-            )
-
-            return
-
-        await db.execute("""
-        INSERT OR REPLACE INTO allowed_users
-        (user_id, username, added_by)
-        VALUES (?, ?, ?)
-        """, (
-            target_id,
-            target_username,
-            user_id
-        ))
-
-        await db.commit()
-
-    await message.answer(
-        "✅ <b>Пользователь добавлен!</b>\n\n"
-        f"Username: @{html.escape(target_username or 'не указан')}\n"
-        f"ID: <code>{target_id}</code>"
-    )
-
-    try:
-
-        await bot.send_message(
-            target_id,
-            "✅ <b>Тебе выдан доступ к NFT Offer Bot!</b>\n\n"
-            "Теперь можешь подключить Telegram Business."
-        )
-
-    except Exception as e:
-
-        log.warning("Could not notify user %s: %s", target_id, e)
-
-
-# =====================================================
-# REMOVE USER
-# =====================================================
-
-@dp.callback_query(F.data.startswith("remove:"))
-async def remove_user(callback: CallbackQuery):
-
-    if not await is_admin(callback.from_user.id):
-
-        await callback.answer("Нет доступа.", show_alert=True)
-
-        return
-
-    try:
-
-        target_id = int(callback.data.split(":")[1])
-
-    except ValueError:
-
-        await callback.answer("Некорректный ID.")
-
-        return
-
-    async with aiosqlite.connect(DB_NAME) as db:
-
-        await db.execute(
-            "DELETE FROM allowed_users WHERE user_id = ?",
-            (target_id,)
-        )
-
-        await db.commit()
-
-    await callback.answer("Пользователь удалён.")
-
-    await callback.message.answer(
-        f"✅ Доступ пользователя "
-        f"<code>{target_id}</code> удалён."
-    )
-
-
-# =====================================================
-# BUSINESS CONNECTION
-# =====================================================
+# ---------------- BUSINESS CONNECTION ----------------
 
 @dp.business_connection()
-async def business_connected(connection: BusinessConnection):
-
-    await save_user(connection.user)
-
+async def business_connection_handler(
+    connection: BusinessConnection
+):
+    owner = connection.user
     rights = connection.rights
 
-    can_reply = bool(
-        rights and getattr(rights, "can_reply", False)
-    )
+    can_reply = bool(rights and rights.can_reply)
 
-    async with aiosqlite.connect(DB_NAME) as db:
-
+    async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("""
-        INSERT OR REPLACE INTO connections
-        (connection_id, owner_id, username, enabled, can_reply)
-        VALUES (?, ?, ?, ?, ?)
+            INSERT OR REPLACE INTO connections
+            (connection_id, owner_id, owner_username, owner_name,
+             is_enabled, can_reply)
+            VALUES (?, ?, ?, ?, ?, ?)
         """, (
             connection.id,
-            connection.user.id,
-            connection.user.username,
+            owner.id,
+            owner.username,
+            owner.full_name,
             int(connection.is_enabled),
             int(can_reply)
         ))
 
         await db.commit()
 
-    log.info(
-        "Business connection: owner=%s enabled=%s can_reply=%s",
-        connection.user.id,
+    logging.info(
+        "Business connection updated: owner=%s enabled=%s can_reply=%s",
+        owner.id,
         connection.is_enabled,
         can_reply
     )
 
+    if owner.id == ADMIN_ID:
+        text = (
+            "✅ <b>Business-подключение получено!</b>\n\n"
+            f"Статус: {'активно' if connection.is_enabled else 'отключено'}\n"
+            f"Право отправки: {'есть' if can_reply else 'нет'}"
+        )
 
-# =====================================================
-# BUSINESS INCOMING MESSAGES
-# =====================================================
+        try:
+            await bot.send_message(ADMIN_ID, text)
+        except TelegramAPIError:
+            pass
+
+
+# ---------------- SAVE BUSINESS CHATS ----------------
 
 @dp.business_message()
-async def business_message(message: Message):
-
-    connection_id = message.business_connection_id
-
-    if not connection_id:
+async def business_message_handler(message: Message):
+    if not message.business_connection_id:
         return
 
-    connection = await get_connection(connection_id)
-
-    if not connection:
-        log.warning(
-            "Unknown business connection: %s",
-            connection_id
-        )
-        return
-
-    if not connection["enabled"]:
-        return
-
-    if not connection["can_reply"]:
-        return
-
-    # Только приватные чаты
     if message.chat.type != ChatType.PRIVATE:
         return
 
-    # Не сохраняем исходящие сообщения самого владельца
-    if message.from_user and message.from_user.id == connection["owner_id"]:
+    connection = await bot.get_business_connection(
+        message.business_connection_id
+    )
+
+    # Не сохраняем собственные исходящие сообщения.
+    if message.from_user and message.from_user.id == connection.user.id:
         return
 
-    # Запоминаем пользователя, который написал бизнес-аккаунту
-    async with aiosqlite.connect(DB_NAME) as db:
+    # Не сохраняем сообщения, отправленные самим бизнес-ботом.
+    if message.sender_business_bot:
+        return
 
+    if not message.from_user:
+        return
+
+    # Владелец NFT не должен запускать бота.
+    # Его чат автоматически сохраняется из обычной переписки.
+    async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("""
-        INSERT INTO business_chats (
-            connection_id,
-            chat_id,
-            username,
-            full_name,
-            last_message
-        )
-        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-
-        ON CONFLICT(connection_id, chat_id)
-        DO UPDATE SET
-            username = excluded.username,
-            full_name = excluded.full_name,
-            last_message = CURRENT_TIMESTAMP
+            INSERT INTO business_chats
+            (connection_id, chat_id, username, first_name, last_incoming)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(connection_id, chat_id)
+            DO UPDATE SET
+                username = excluded.username,
+                first_name = excluded.first_name,
+                last_incoming = excluded.last_incoming
         """, (
-            connection_id,
+            message.business_connection_id,
             message.chat.id,
-            message.chat.username,
-            message.chat.full_name
+            message.from_user.username,
+            message.from_user.first_name,
+            now_ts()
         ))
 
         await db.commit()
 
-    log.info(
-        "Business chat saved: %s @%s",
-        message.chat.id,
-        message.chat.username
-    )
 
+# ---------------- STATUS ----------------
 
-# =====================================================
-# CREATE OFFER FROM BOT PRIVATE CHAT
-# =====================================================
-
-@dp.message(Command("off"))
-async def cmd_offer(message: Message):
-
-    await save_user(message.from_user)
-
-    if not await is_allowed(message.from_user.id):
-
-        await message.answer(
-            "⛔ <b>Нет доступа.</b>\n\n"
-            "Обратись к администратору."
-        )
-
+@dp.message(Command("status"))
+async def status_handler(message: Message):
+    if message.from_user.id != ADMIN_ID:
         return
 
-    args = message.text.split()
-
-    if len(args) != 5:
-
-        await message.answer(
-            "❌ <b>Неверный формат.</b>\n\n"
-            "Используй:\n"
-            "<code>/off @username NFT_LINK AMOUNT star/ton</code>\n\n"
-            "Пример:\n"
-            "<code>/off @username "
-            "https://t.me/nft/StellarRocket-110699 "
-            "1500 ton</code>"
-        )
-
-        return
-
-    _, target, nft_url, amount_raw, currency = args
-
-    target = target.strip()
-    currency = currency.lower()
-
-    if target.startswith("@"):
-        target = target[1:]
-
-    if currency not in ("star", "ton"):
-
-        await message.answer(
-            "❌ Валюта должна быть star или ton."
-        )
-
-        return
-
-    try:
-
-        amount = validate_amount(amount_raw, currency)
-
-    except ValueError as e:
-
-        await message.answer(
-            f"❌ {html.escape(str(e))}"
-        )
-
-        return
-
-    try:
-
-        nft_name = parse_nft(nft_url)
-
-    except ValueError as e:
-
-        await message.answer(
-            f"❌ {html.escape(str(e))}"
-        )
-
-        return
-
-    # Получаем Business Connection отправителя
-    connection = await get_user_connection(message.from_user.id)
+    connection = await get_connection(ADMIN_ID)
 
     if not connection:
-
-        await message.answer(
-            "❌ <b>Business не подключён или нет права отвечать.</b>\n\n"
-            "Подключи бота к Telegram Business и разреши "
-            "ему отвечать на сообщения."
+        return await message.answer(
+            "❌ Business не подключён или отсутствует право can_reply.\n\n"
+            "Подключи бота в настройках Telegram Business."
         )
-
-        return
-
-    # Ищем сохранённый чат получателя
-    async with aiosqlite.connect(DB_NAME) as db:
-
-        db.row_factory = aiosqlite.Row
-
-        if target.isdigit():
-
-            cur = await db.execute("""
-            SELECT *
-            FROM business_chats
-            WHERE connection_id = ?
-            AND chat_id = ?
-            """, (
-                connection["connection_id"],
-                int(target)
-            ))
-
-        else:
-
-            cur = await db.execute("""
-            SELECT *
-            FROM business_chats
-            WHERE connection_id = ?
-            AND LOWER(username) = LOWER(?)
-            """, (
-                connection["connection_id"],
-                target
-            ))
-
-        recipient = await cur.fetchone()
-
-    if not recipient:
-
-        await message.answer(
-            "❌ <b>Чат не найден.</b>\n\n"
-            f"Пользователь: <code>{html.escape(target)}</code>\n\n"
-            "Возможные причины:\n"
-            "• Пользователь ещё не писал бизнес-аккаунту.\n"
-            "• Бот ещё не получил его сообщение.\n"
-            "• Username указан неправильно.\n\n"
-            "Попроси пользователя написать бизнес-аккаунту "
-            "и повтори команду."
-        )
-
-        return
-
-    owner_id = connection["owner_id"]
-    owner_username = connection["username"]
-
-    owner_name = (
-        f"@{owner_username}"
-        if owner_username
-        else f"User {owner_id}"
-    )
-
-    emoji = currency_emoji(currency)
-
-    # Сохраняем оффер
-    async with aiosqlite.connect(DB_NAME) as db:
-
-        cur = await db.execute("""
-        INSERT INTO offers (
-            connection_id,
-            owner_id,
-            buyer_id,
-            buyer_username,
-            buyer_name,
-            chat_id,
-            nft_url,
-            nft_name,
-            amount,
-            currency,
-            status
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-        """, (
-            connection["connection_id"],
-            owner_id,
-            recipient["chat_id"],
-            recipient["username"],
-            recipient["full_name"],
-            recipient["chat_id"],
-            nft_url,
-            nft_name,
-            amount_raw,
-            currency
-        ))
-
-        offer_id = cur.lastrowid
-
-        await db.commit()
-
-    offer_text = (
-        f"👤 <b>{html.escape(owner_name)}</b> предлагает вам "
-        f"<b>{amount_raw} {emoji}</b> за\n\n"
-        f"🎁 <b>{html.escape(nft_name)}</b>\n\n"
-        "📋 <i>Предложение о покупке NFT</i>"
-    )
 
     await message.answer(
-        "⏳ Отправляю предложение..."
+        "✅ <b>Business подключён</b>\n\n"
+        f"Аккаунт: @{connection['owner_username'] or 'без username'}\n"
+        f"ID: <code>{connection['owner_id']}</code>\n"
+        f"Отправка сообщений: {'разрешена' if connection['can_reply'] else 'запрещена'}"
     )
 
-    try:
 
-        sent = await bot.send_message(
-            chat_id=recipient["chat_id"],
+# ---------------- CREATE OFFER ----------------
+
+@dp.message(Command("off"))
+async def offer_handler(message: Message):
+    if message.from_user.id != ADMIN_ID:
+        return await message.answer("⛔ Нет доступа.")
+
+    args = (message.text or "").split()
+
+    if len(args) != 5:
+        return await message.answer(
+            "❌ Неверный формат.\n\n"
+            "Используй:\n"
+            "<code>/off @username NFT_LINK сумма star/ton</code>\n\n"
+            "Пример:\n"
+            "<code>/off @username "
+            "https://t.me/nft/StellarRocket-110699 1500 ton</code>"
+        )
+
+    _, seller_username, nft_url, amount, currency = args
+
+    currency = currency.lower()
+
+    if currency not in ("star", "ton"):
+        return await message.answer(
+            "❌ Валюта должна быть <code>star</code> или <code>ton</code>."
+        )
+
+    try:
+        amount_value = float(amount.replace(",", "."))
+        if amount_value <= 0:
+            raise ValueError
+    except ValueError:
+        return await message.answer("❌ Укажи корректную сумму.")
+
+    nft_name = parse_nft_link(nft_url)
+
+    if not nft_name:
+        return await message.answer(
+            "❌ Не удалось распознать NFT-ссылку.\n"
+            "Пример: https://t.me/nft/StellarRocket-110699"
+        )
+
+    connection = await get_connection(ADMIN_ID)
+
+    if not connection:
+        return await message.answer(
+            "❌ Нет активного Business-подключения с правом отправки."
+        )
+
+    # Ищем владельца NFT среди чатов, в которых было входящее сообщение.
+    seller = await get_seller(
+        connection["connection_id"],
+        seller_username
+    )
+
+    if not seller:
+        return await message.answer(
+            "❌ Не нашёл этот username среди доступных Business-чатов.\n\n"
+            "Убедись, что владелец NFT написал тебе после подключения бота "
+            "и что его username указан правильно.\n\n"
+            "Владелец NFT не должен запускать бота."
+        )
+
+    # Проверяем 24-часовое окно Telegram Business.
+    if now_ts() - seller["last_incoming"] > 24 * 60 * 60:
+        return await message.answer(
+            "❌ Последнее входящее сообщение от этого пользователя "
+            "было более 24 часов назад.\n\n"
+            "Telegram Business не разрешает боту отвечать в этом чате. "
+            "Попроси владельца NFT написать тебе ещё раз."
+        )
+
+    try:
+        nft_link = f"https://t.me/nft/{nft_name}"
+        symbol = format_currency(currency)
+
+        offer_text = (
+            "💎 <b>Предложение о покупке NFT</b>\n\n"
+            f"👤 Покупатель: @{connection['owner_username'] or 'профиль'}\n"
+            f"🎁 NFT: <a href=\"{nft_link}\">{nft_name}</a>\n"
+            f"💰 Предложенная цена: <b>{amount} {symbol}</b>\n\n"
+            "Вы хотите принять это предложение?"
+        )
+
+        sent_message = await bot.send_message(
+            chat_id=seller["chat_id"],
             business_connection_id=connection["connection_id"],
             text=offer_text,
+            reply_markup=offer_keyboard(0),
+            disable_web_page_preview=True
+        )
+
+        # Создаём запись оффера и заменяем временную кнопку на правильный ID.
+        async with aiosqlite.connect(DB_PATH) as db:
+            cursor = await db.execute("""
+                INSERT INTO offers (
+                    connection_id,
+                    owner_id,
+                    owner_username,
+                    owner_name,
+                    seller_id,
+                    seller_username,
+                    seller_name,
+                    chat_id,
+                    message_id,
+                    nft_url,
+                    nft_name,
+                    amount,
+                    currency,
+                    status,
+                    created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+            """, (
+                connection["connection_id"],
+                connection["owner_id"],
+                connection["owner_username"],
+                connection["owner_name"],
+                seller["chat_id"],
+                seller["username"],
+                seller["first_name"],
+                seller["chat_id"],
+                sent_message.message_id,
+                nft_link,
+                nft_name,
+                amount,
+                currency,
+                now_ts()
+            ))
+
+            offer_id = cursor.lastrowid
+            await db.commit()
+
+        await bot.edit_message_reply_markup(
+            chat_id=seller["chat_id"],
+            message_id=sent_message.message_id,
+            business_connection_id=connection["connection_id"],
             reply_markup=offer_keyboard(offer_id)
         )
 
-        async with aiosqlite.connect(DB_NAME) as db:
-
-            await db.execute("""
-            UPDATE offers
-            SET message_id = ?
-            WHERE id = ?
-            """, (
-                sent.message_id,
-                offer_id
-            ))
-
-            await db.commit()
-
         await message.answer(
-            "✅ <b>Оффер успешно отправлен!</b>\n\n"
-            f"ID: <code>#{offer_id}</code>\n"
-            f"Получатель: "
-            f"<b>{html.escape(recipient['full_name'] or target)}</b>\n"
-            f"NFT: <b>{html.escape(nft_name)}</b>\n"
-            f"Сумма: <b>{amount_raw} {emoji}</b>"
+            "✅ <b>Оффер отправлен!</b>\n\n"
+            f"Получатель: @{seller_username.lstrip('@')}\n"
+            f"NFT: {nft_name}\n"
+            f"Цена: {amount} {symbol}\n"
+            f"Номер оффера: <code>#{offer_id}</code>"
         )
 
-        log.info(
-            "Offer #%s sent to %s",
-            offer_id,
-            recipient["chat_id"]
-        )
-
-    except Exception as e:
-
-        log.exception("Offer delivery failed")
-
-        async with aiosqlite.connect(DB_NAME) as db:
-
-            await db.execute("""
-            UPDATE offers
-            SET status = 'failed'
-            WHERE id = ?
-            """, (offer_id,))
-
-            await db.commit()
-
+    except TelegramAPIError as error:
+        logging.exception("Offer sending error")
         await message.answer(
-            "❌ <b>Не удалось отправить оффер.</b>\n\n"
-            f"<code>{html.escape(str(e))[:2500]}</code>"
+            "❌ Telegram не разрешил отправить оффер.\n\n"
+            f"<code>{str(error)[:700]}</code>"
         )
 
 
-# =====================================================
-# ACCEPT / DECLINE
-# =====================================================
+# ---------------- ACCEPT / DECLINE ----------------
 
-@dp.callback_query(
-    F.data.regexp(r"^(accept|decline):\d+$")
-)
-async def offer_action(callback: CallbackQuery):
-
-    action, raw_id = callback.data.split(":", 1)
-
-    offer_id = int(raw_id)
+@dp.callback_query(F.data.startswith("accept:"))
+async def accept_offer(callback: CallbackQuery):
+    try:
+        offer_id = int(callback.data.split(":")[1])
+    except (ValueError, IndexError):
+        return await callback.answer("Некорректный оффер.", show_alert=True)
 
     offer = await get_offer(offer_id)
 
     if not offer:
+        return await callback.answer("Оффер не найден.", show_alert=True)
 
-        await callback.answer(
-            "Оффер не найден.",
-            show_alert=True
-        )
-
-        return
-
-    # Проверяем получателя
-    if callback.from_user.id != offer["buyer_id"]:
-
-        await callback.answer(
+    # Только владелец NFT может принять предложение.
+    if callback.from_user.id != offer["seller_id"]:
+        return await callback.answer(
             "Это предложение адресовано другому пользователю.",
             show_alert=True
         )
 
-        return
-
     if offer["status"] != "pending":
-
-        await callback.answer(
-            "Предложение уже обработано.",
-            show_alert=True
-        )
-
-        return
-
-    if action == "decline":
-
-        new_status = "declined"
-
-        text = (
-            "❌ <b>Предложение отклонено</b>\n\n"
-            f"🎁 <b>{html.escape(offer['nft_name'])}</b>\n"
-            f"💰 {offer['amount']} "
-            f"{currency_emoji(offer['currency'])}\n\n"
-            "Статус: <b>Отклонено</b>"
-        )
-
-        keyboard = None
-
-    else:
-
-        new_status = "accepted"
-
-        connection = await get_connection(
-            offer["connection_id"]
-        )
-
-        owner_username = (
-            connection["username"]
-            if connection else None
-        )
-
-        buyer_name = (
-            f"@{offer['buyer_username']}"
-            if offer["buyer_username"]
-            else offer["buyer_name"]
-        )
-
-        text = (
-            "✅ <b>Предложение принято!</b>\n\n"
-            f"🎁 <b>{html.escape(offer['nft_name'])}</b>\n\n"
-            f"Покупатель: <b>{html.escape(buyer_name or 'Пользователь')}</b>\n"
-            f"Сумма: <b>{offer['amount']} "
-            f"{currency_emoji(offer['currency'])}</b>\n\n"
-            "Предложение принято. Теперь можно перейти "
-            "к передаче NFT. Проверьте получателя перед подтверждением."
-        )
-
-        keyboard = accepted_keyboard(
-            offer_id,
-            offer["owner_id"],
-            owner_username
-        )
-
-    # Атомарное обновление статуса
-    async with aiosqlite.connect(DB_NAME) as db:
-
-        cur = await db.execute("""
-        UPDATE offers
-        SET status = ?
-        WHERE id = ?
-        AND status = 'pending'
-        """, (
-            new_status,
-            offer_id
-        ))
-
-        await db.commit()
-
-        if cur.rowcount != 1:
-
-            await callback.answer(
-                "Предложение уже обработано.",
-                show_alert=True
-            )
-
-            return
+        return await callback.answer("Оффер уже обработан.")
 
     try:
-
         await bot.edit_message_text(
             chat_id=offer["chat_id"],
             message_id=offer["message_id"],
             business_connection_id=offer["connection_id"],
-            text=text,
-            reply_markup=keyboard
+            text=(
+                "✅ <b>Предложение принято!</b>\n\n"
+                f"🎁 NFT: <a href=\"{offer['nft_url']}\">{offer['nft_name']}</a>\n"
+                f"💰 Цена: <b>{offer['amount']} "
+                f"{format_currency(offer['currency'])}</b>\n\n"
+                "Свяжитесь с покупателем для завершения сделки."
+            ),
+            reply_markup=accepted_keyboard(
+                offer["owner_username"],
+                offer["owner_id"]
+            ),
+            disable_web_page_preview=True
         )
 
-    except Exception:
+        async with aiosqlite.connect(DB_PATH) as db:
+            await db.execute(
+                "UPDATE offers SET status = 'accepted' WHERE id = ?",
+                (offer_id,)
+            )
+            await db.commit()
 
-        log.exception(
-            "Could not edit offer #%s",
-            offer_id
+        await callback.answer("Предложение принято!")
+
+        await bot.send_message(
+            offer["owner_id"],
+            "✅ <b>Твоё предложение принято!</b>\n\n"
+            f"NFT: {offer['nft_name']}\n"
+            f"Цена: {offer['amount']} "
+            f"{format_currency(offer['currency'])}\n"
+            f"Оффер: #{offer_id}\n\n"
+            "Свяжись с владельцем NFT для завершения сделки."
         )
 
-    await callback.answer(
-        "Предложение отклонено."
-        if action == "decline"
-        else "Предложение принято!"
-    )
-
-    log.info(
-        "Offer #%s status: %s",
-        offer_id,
-        new_status
-    )
+    except TelegramAPIError as error:
+        logging.exception("Accept offer error")
+        await callback.answer(
+            f"Не удалось обработать оффер: {str(error)[:150]}",
+            show_alert=True
+        )
 
 
-# =====================================================
-# HOW TO TRANSFER
-# =====================================================
-
-@dp.callback_query(F.data.startswith("help:"))
-async def transfer_help(callback: CallbackQuery):
-
+@dp.callback_query(F.data.startswith("decline:"))
+async def decline_offer(callback: CallbackQuery):
     try:
-
         offer_id = int(callback.data.split(":")[1])
-
     except (ValueError, IndexError):
-
-        await callback.answer("Некорректный запрос.")
-
-        return
+        return await callback.answer("Некорректный оффер.", show_alert=True)
 
     offer = await get_offer(offer_id)
 
     if not offer:
+        return await callback.answer("Оффер не найден.", show_alert=True)
 
-        await callback.answer(
-            "Оффер не найден.",
+    if callback.from_user.id != offer["seller_id"]:
+        return await callback.answer(
+            "Это предложение адресовано другому пользователю.",
             show_alert=True
         )
 
-        return
+    if offer["status"] != "pending":
+        return await callback.answer("Оффер уже обработан.")
 
-    if callback.from_user.id != offer["buyer_id"]:
+    try:
+        await bot.edit_message_text(
+            chat_id=offer["chat_id"],
+            message_id=offer["message_id"],
+            business_connection_id=offer["connection_id"],
+            text=(
+                "❌ <b>Предложение отклонено</b>\n\n"
+                f"NFT: {offer['nft_name']}\n"
+                f"Предложенная цена: {offer['amount']} "
+                f"{format_currency(offer['currency'])}"
+            )
+        )
 
+        async with aiosqlite.connect(DB_PATH) as db:
+            await db.execute(
+                "UPDATE offers SET status = 'declined' WHERE id = ?",
+                (offer_id,)
+            )
+            await db.commit()
+
+        await callback.answer("Предложение отклонено.")
+
+        await bot.send_message(
+            offer["owner_id"],
+            "❌ <b>Твоё предложение отклонено.</b>\n\n"
+            f"NFT: {offer['nft_name']}\n"
+            f"Оффер: #{offer_id}"
+        )
+
+    except TelegramAPIError as error:
+        logging.exception("Decline offer error")
         await callback.answer(
-            "Нет доступа.",
+            f"Не удалось обработать оффер: {str(error)[:150]}",
             show_alert=True
         )
 
-        return
 
-    if offer["status"] != "accepted":
+# ---------------- TRANSFER HELP ----------------
 
-        await callback.answer(
-            "Сначала необходимо принять предложение.",
-            show_alert=True
-        )
-
-        return
-
+@dp.callback_query(F.data == "transfer_help")
+async def transfer_help(callback: CallbackQuery):
     await callback.answer(
-        "Откройте раздел подарков Telegram, выберите нужный "
-        "NFT и используйте функцию передачи. Перед подтверждением "
-        "обязательно проверьте получателя.",
+        "После принятия предложения свяжитесь с покупателем "
+        "и согласуйте передачу NFT. Сам бот NFT не передаёт.",
         show_alert=True
     )
 
 
-# =====================================================
-# STARTUP
-# =====================================================
+# ---------------- RUN ----------------
 
 async def main():
-
-    if not BOT_TOKEN or BOT_TOKEN == "ВСТАВЬ_ТОКЕН":
-
-        raise RuntimeError(
-            "Укажи BOT_TOKEN в переменной окружения."
-        )
-
     await init_db()
 
-    me = await bot.get_me()
-
-    log.info("=" * 45)
-    log.info("NFT OFFER BOT")
-    log.info("Bot: @%s", me.username)
-    log.info(
-        "Business support: %s",
-        me.can_connect_to_business
-    )
-    log.info("=" * 45)
-
-    if not me.can_connect_to_business:
-
-        log.warning(
-            "Business Mode is not enabled in BotFather!"
-        )
+    logging.info("TradeNftSellerBot started")
 
     await dp.start_polling(
         bot,
@@ -1337,11 +660,7 @@ async def main():
 
 
 if __name__ == "__main__":
-
     try:
-
         asyncio.run(main())
-
-    except KeyboardInterrupt:
-
-        log.info("Bot stopped.")
+    except (KeyboardInterrupt, SystemExit):
+        logging.info("Bot stopped")
