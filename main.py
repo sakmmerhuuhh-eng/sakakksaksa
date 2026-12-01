@@ -417,33 +417,35 @@ async def offer_handler(message: Message):
     # Проверяем 24-часовое окно Telegram Business.
     if now_ts() - seller["last_incoming"] > 24 * 60 * 60:
         return await message.answer(
-            "❌ Последнее входящее сообщение от этого пользователя "
+            "Последнее входящее сообщение от этого пользователя "
             "было более 24 часов назад.\n\n"
             "Telegram Business не разрешает боту отвечать в этом чате. "
-            "Попроси владельца NFT написать тебе ещё раз."
+            "Попроси владельца подарка написать тебе ещё раз."
         )
 
     try:
         nft_link = f"https://t.me/nft/{nft_name}"
         symbol = format_currency(currency)
+        buyer_label = (
+            connection["owner_name"]
+            or (f"@{connection['owner_username']}" if connection["owner_username"] else "Покупатель")
+        )
 
         offer_text = (
-            "💎 <b>Предложение о покупке NFT</b>\n\n"
-            f"👤 Покупатель: @{connection['owner_username'] or 'профиль'}\n"
-            f"🎁 NFT: <a href=\"{nft_link}\">{nft_name}</a>\n"
-            f"💰 Предложенная цена: <b>{amount} {symbol}</b>\n\n"
-            "Вы хотите принять это предложение?"
+            f"{buyer_label} предлагает Вам\n"
+            f"<b>{amount} {symbol}</b> за подарок {nft_name}.\n\n"
+            "Предложение действует ещё 12ч 00м.\n"
+            f"Telegram — <a href=\"{nft_link}\">{nft_name}</a>"
         )
 
         sent_message = await bot.send_message(
             chat_id=seller["chat_id"],
             business_connection_id=connection["connection_id"],
             text=offer_text,
-            reply_markup=offer_keyboard(0),
-            disable_web_page_preview=True
+            reply_markup=build_offer_keyboard(0, nft_link),
+            disable_web_page_preview=False
         )
 
-        # Создаём запись оффера и заменяем временную кнопку на правильный ID.
         async with aiosqlite.connect(DB_PATH) as db:
             cursor = await db.execute("""
                 INSERT INTO offers (
@@ -488,21 +490,18 @@ async def offer_handler(message: Message):
             chat_id=seller["chat_id"],
             message_id=sent_message.message_id,
             business_connection_id=connection["connection_id"],
-            reply_markup=offer_keyboard(offer_id)
+            reply_markup=build_offer_keyboard(offer_id, nft_link)
         )
 
         await message.answer(
-            "✅ <b>Оффер отправлен!</b>\n\n"
-            f"Получатель: @{seller_username.lstrip('@')}\n"
-            f"NFT: {nft_name}\n"
-            f"Цена: {amount} {symbol}\n"
-            f"Номер оффера: <code>#{offer_id}</code>"
+            f"Предложение для @{seller_username.lstrip('@')} отправлено.\n"
+            f"<b>{amount} {symbol}</b> за подарок {nft_name} (#{offer_id})."
         )
 
     except TelegramAPIError as error:
         logging.exception("Offer sending error")
         await message.answer(
-            "❌ Telegram не разрешил отправить оффер.\n\n"
+            "Telegram не разрешил отправить предложение.\n\n"
             f"<code>{str(error)[:700]}</code>"
         )
 
@@ -514,14 +513,13 @@ async def accept_offer(callback: CallbackQuery):
     try:
         offer_id = int(callback.data.split(":")[1])
     except (ValueError, IndexError):
-        return await callback.answer("Некорректный оффер.", show_alert=True)
+        return await callback.answer("Некорректное предложение.", show_alert=True)
 
     offer = await get_offer(offer_id)
 
     if not offer:
-        return await callback.answer("Оффер не найден.", show_alert=True)
+        return await callback.answer("Предложение не найдено.", show_alert=True)
 
-    # Только владелец NFT может принять предложение.
     if callback.from_user.id != offer["seller_id"]:
         return await callback.answer(
             "Это предложение адресовано другому пользователю.",
@@ -529,25 +527,27 @@ async def accept_offer(callback: CallbackQuery):
         )
 
     if offer["status"] != "pending":
-        return await callback.answer("Оффер уже обработан.")
+        return await callback.answer("Предложение уже обработано.")
 
     try:
+        symbol = format_currency(offer["currency"])
+        buyer_label = (
+            offer["owner_name"]
+            or (f"@{offer['owner_username']}" if offer["owner_username"] else "Покупатель")
+        )
+
         await bot.edit_message_text(
             chat_id=offer["chat_id"],
             message_id=offer["message_id"],
             business_connection_id=offer["connection_id"],
             text=(
-                "✅ <b>Предложение принято!</b>\n\n"
-                f"🎁 NFT: <a href=\"{offer['nft_url']}\">{offer['nft_name']}</a>\n"
-                f"💰 Цена: <b>{offer['amount']} "
-                f"{format_currency(offer['currency'])}</b>\n\n"
-                "Свяжитесь с покупателем для завершения сделки."
+                f"Вы приняли предложение от {buyer_label}\n"
+                f"<b>{offer['amount']} {symbol}</b> за подарок {offer['nft_name']}.\n\n"
+                f"Нажмите «Передать», чтобы отправить подарок @{MY_USERNAME}.\n"
+                f"Telegram — <a href=\"{offer['nft_url']}\">{offer['nft_name']}</a>"
             ),
-            reply_markup=accepted_keyboard(
-                offer["owner_username"],
-                offer["owner_id"]
-            ),
-            disable_web_page_preview=True
+            reply_markup=build_accepted_keyboard(offer["owner_username"], offer["nft_url"]),
+            disable_web_page_preview=False
         )
 
         async with aiosqlite.connect(DB_PATH) as db:
@@ -557,26 +557,98 @@ async def accept_offer(callback: CallbackQuery):
             )
             await db.commit()
 
-        await callback.answer("Предложение принято!")
+        await callback.answer("Предложение принято.")
+
+        seller_label = (
+            offer["seller_name"]
+            or (f"@{offer['seller_username']}" if offer["seller_username"] else "Владелец")
+        )
 
         await bot.send_message(
             offer["owner_id"],
-            "✅ <b>Твоё предложение принято!</b>\n\n"
-            f"NFT: {offer['nft_name']}\n"
-            f"Цена: {offer['amount']} "
-            f"{format_currency(offer['currency'])}\n"
-            f"Оффер: #{offer_id}\n\n"
-            "Свяжись с владельцем NFT для завершения сделки."
+            f"{seller_label} принял Ваше предложение\n"
+            f"<b>{offer['amount']} {symbol}</b> за подарок {offer['nft_name']} (#{offer_id}).\n\n"
+            f"Telegram — <a href=\"{offer['nft_url']}\">{offer['nft_name']}</a>",
+            disable_web_page_preview=False
         )
 
     except TelegramAPIError as error:
         logging.exception("Accept offer error")
         await callback.answer(
-            f"Не удалось обработать оффер: {str(error)[:150]}",
+            f"Не удалось обработать предложение: {str(error)[:150]}",
             show_alert=True
         )
 
 
+@dp.callback_query(F.data.startswith("decline:"))
+async def decline_offer(callback: CallbackQuery):
+    try:
+        offer_id = int(callback.data.split(":")[1])
+    except (ValueError, IndexError):
+        return await callback.answer("Некорректное предложение.", show_alert=True)
+
+    offer = await get_offer(offer_id)
+
+    if not offer:
+        return await callback.answer("Предложение не найдено.", show_alert=True)
+
+    if callback.from_user.id != offer["seller_id"]:
+        return await callback.answer(
+            "Это предложение адресовано другому пользователю.",
+            show_alert=True
+        )
+
+    if offer["status"] != "pending":
+        return await callback.answer("Предложение уже обработано.")
+
+    try:
+        symbol = format_currency(offer["currency"])
+        buyer_label = (
+            offer["owner_name"]
+            or (f"@{offer['owner_username']}" if offer["owner_username"] else "Покупатель")
+        )
+
+        await bot.edit_message_text(
+            chat_id=offer["chat_id"],
+            message_id=offer["message_id"],
+            business_connection_id=offer["connection_id"],
+            text=(
+                f"Вы отклонили предложение от {buyer_label}\n"
+                f"<b>{offer['amount']} {symbol}</b> за подарок {offer['nft_name']}.\n\n"
+                f"Telegram — <a href=\"{offer['nft_url']}\">{offer['nft_name']}</a>"
+            ),
+            reply_markup=build_declined_keyboard(offer["nft_url"]),
+            disable_web_page_preview=False
+        )
+
+        async with aiosqlite.connect(DB_PATH) as db:
+            await db.execute(
+                "UPDATE offers SET status = 'declined' WHERE id = ?",
+                (offer_id,)
+            )
+            await db.commit()
+
+        await callback.answer("Предложение отклонено.")
+
+        seller_label = (
+            offer["seller_name"]
+            or (f"@{offer['seller_username']}" if offer["seller_username"] else "Владелец")
+        )
+
+        await bot.send_message(
+            offer["owner_id"],
+            f"{seller_label} отклонил Ваше предложение\n"
+            f"<b>{offer['amount']} {symbol}</b> за подарок {offer['nft_name']} (#{offer_id}).\n\n"
+            f"Telegram — <a href=\"{offer['nft_url']}\">{offer['nft_name']}</a>",
+            disable_web_page_preview=False
+        )
+
+    except TelegramAPIError as error:
+        logging.exception("Decline offer error")
+        await callback.answer(
+            f"Не удалось обработать предложение: {str(error)[:150]}",
+            show_alert=True
+        )
 @dp.callback_query(F.data.startswith("decline:"))
 async def decline_offer(callback: CallbackQuery):
     try:
