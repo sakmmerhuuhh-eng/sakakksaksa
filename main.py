@@ -1,689 +1,652 @@
-
 import asyncio
-import logging
 import os
-import re
-from datetime import datetime, timezone
-
+import datetime
 import aiosqlite
-from aiogram import Bot, Dispatcher, F
-from aiogram.enums import ChatType, ParseMode
-from aiogram.filters import Command
+from aiogram import Bot, Dispatcher, F, Router
 from aiogram.types import (
-    Message,
-    CallbackQuery,
-    BusinessConnection,
-    InlineKeyboardMarkup,
-    InlineKeyboardButton,
+    Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton,
+    ReplyKeyboardMarkup, KeyboardButton, FSMContext
 )
+from aiogram.filters import CommandStart, Command, StateFilter
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
-from aiogram.exceptions import TelegramAPIError
-from dotenv import load_dotenv
 
-load_dotenv()
+# ==================== КОНФИГ ====================
+BOT_TOKEN = os.getenv("BOT_TOKEN", "9183403465:AAElLeIe-XluF3XEex0dFVpHy5gxrCYqhjM")
+OWNER_ID = int(os.getenv("OWNER_ID", "0"))
+DB_PATH = "alfa_shop.db"
+SHOP_NAME = "Альфа Шоп | Alfa Shop"
 
-BOT_TOKEN = os.getenv("BOT_TOKEN")
-ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
-DB_PATH = "tradenft.db"
-
-if not BOT_TOKEN:
-    raise RuntimeError("Укажи BOT_TOKEN в .env")
-
-logging.basicConfig(level=logging.INFO)
-
-bot = Bot(
-    token=BOT_TOKEN,
-    default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-)
-dp = Dispatcher()
-
-
-# ---------------- DATABASE ----------------
-
-async def init_db():
+# ==================== БД ====================
+async def db_init():
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS connections (
-                connection_id TEXT PRIMARY KEY,
-                owner_id INTEGER NOT NULL,
-                owner_username TEXT,
-                owner_name TEXT,
-                is_enabled INTEGER DEFAULT 1,
-                can_reply INTEGER DEFAULT 0
-            )
+        await db.executescript("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY,
+            referrer_id INTEGER,
+            balance REAL DEFAULT 0,
+            created_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT, description TEXT, price REAL, discount REAL DEFAULT 0,
+            photo_id TEXT, coords TEXT, location_photo_id TEXT,
+            category TEXT DEFAULT 'Общее', active INTEGER DEFAULT 1
+        );
+        CREATE TABLE IF NOT EXISTS orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER, product_id INTEGER, amount REAL,
+            method TEXT, status TEXT DEFAULT 'pending_payment',
+            screenshot_id TEXT, created_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS admins (tg_id INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
         """)
-
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS business_chats (
-                connection_id TEXT NOT NULL,
-                chat_id INTEGER NOT NULL,
-                username TEXT,
-                first_name TEXT,
-                last_incoming INTEGER NOT NULL,
-                PRIMARY KEY (connection_id, chat_id)
-            )
-        """)
-
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS offers (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                connection_id TEXT NOT NULL,
-                owner_id INTEGER NOT NULL,
-                owner_username TEXT,
-                owner_name TEXT,
-                seller_id INTEGER NOT NULL,
-                seller_username TEXT,
-                seller_name TEXT,
-                chat_id INTEGER NOT NULL,
-                message_id INTEGER,
-                nft_url TEXT NOT NULL,
-                nft_name TEXT NOT NULL,
-                amount TEXT NOT NULL,
-                currency TEXT NOT NULL,
-                status TEXT DEFAULT 'pending',
-                created_at INTEGER NOT NULL
-            )
-        """)
-
+        # дефолтные настройки
+        for k, v in [
+            ("card_enabled", "0"),
+            ("crypto_wallet", "UQBrAB5kxr36PwrTOEX601dvop2T73YsaZWFJENYvoYVx15I"),
+            ("card_number", "0000 0000 0000 0000"),
+            ("ref_percent", "5"),
+            ("policy_text", "Магазин не запрашивает личные данные. Оплата только крипто/карта. Скриншот используется только для подтверждения оплаты. Координаты выдаются один раз после подтверждения."),
+        ]:
+            await db.execute("INSERT OR IGNORE INTO settings VALUES (?,?)", (k, v))
+        await db.execute("INSERT OR IGNORE INTO admins VALUES (?)", (OWNER_ID,))
         await db.commit()
 
-
-# ---------------- HELPERS ----------------
-
-def now_ts():
-    return int(datetime.now(timezone.utc).timestamp())
-
-
-def clean_username(username):
-    if not username:
-        return None
-    return username.lstrip("@").lower()
-
-
-def parse_nft_link(url):
-    """
-    Пример:
-    https://t.me/nft/StellarRocket-110699
-    """
-    match = re.search(r"t\.me/nft/([^/?]+)", url)
-
-    if not match:
-        return None
-
-    return match.group(1)
-
-
-def format_currency(currency):
-    return "⭐" if currency == "star" else "💎"
-
-
-async def get_connection(owner_id):
+async def get_setting(key: str) -> str:
     async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
+        async with db.execute("SELECT value FROM settings WHERE key=?", (key,)) as cur:
+            row = await cur.fetchone()
+            return row[0] if row else ""
 
-        cursor = await db.execute("""
-            SELECT * FROM connections
-            WHERE owner_id = ? AND is_enabled = 1 AND can_reply = 1
-            ORDER BY rowid DESC
-            LIMIT 1
-        """, (owner_id,))
-
-        return await cursor.fetchone()
-
-
-async def get_seller(connection_id, username):
-    username = clean_username(username)
-
+async def set_setting(key: str, value: str):
     async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-
-        cursor = await db.execute("""
-            SELECT * FROM business_chats
-            WHERE connection_id = ?
-            AND LOWER(username) = ?
-            ORDER BY last_incoming DESC
-            LIMIT 1
-        """, (connection_id, username))
-
-        return await cursor.fetchone()
-
-
-async def get_offer(offer_id):
-    async with aiosqlite.connect(DB_PATH) as db:
-        db.row_factory = aiosqlite.Row
-
-        cursor = await db.execute(
-            "SELECT * FROM offers WHERE id = ?",
-            (offer_id,)
-        )
-
-        return await cursor.fetchone()
-
-
-def offer_keyboard(offer_id):
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(
-                text="✅ Принять",
-                callback_data=f"accept:{offer_id}"
-            ),
-            InlineKeyboardButton(
-                text="❌ Отклонить",
-                callback_data=f"decline:{offer_id}"
-            )
-        ]
-    ])
-
-
-def accepted_keyboard(owner_username, owner_id):
-    if owner_username:
-        profile_url = f"https://t.me/{owner_username}"
-    else:
-        profile_url = f"tg://user?id={owner_id}"
-
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(
-                text="👤 Передать покупателю",
-                url=profile_url
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                text="❔ Как передать NFT?",
-                callback_data="transfer_help"
-            )
-        ]
-    ])
-
-
-# ---------------- START / HELP ----------------
-
-@dp.message(Command("start"))
-async def start_handler(message: Message):
-    if message.from_user.id != ADMIN_ID:
-        return await message.answer("⛔ Нет доступа.")
-
-    await message.answer(
-        "👋 <b>TradeNftSellerBot</b>\n\n"
-        "Бот для отправки NFT-офферов через твой Telegram Business.\n\n"
-        "<b>Команда:</b>\n"
-        "<code>/off @username NFT_LINK сумма star/ton</code>\n\n"
-        "<b>Пример:</b>\n"
-        "<code>/off @username "
-        "https://t.me/nft/StellarRocket-110699 1500 ton</code>\n\n"
-        "Используй /status для проверки подключения."
-    )
-
-
-@dp.message(Command("help"))
-async def help_handler(message: Message):
-    if message.from_user.id != ADMIN_ID:
-        return
-
-    await message.answer(
-        "<b>Команды TradeNftSellerBot</b>\n\n"
-        "/off — отправить NFT-оффер\n"
-        "/status — проверить Business-подключение\n"
-        "/help — помощь\n\n"
-        "<b>Формат:</b>\n"
-        "<code>/off @username NFT_LINK сумма star/ton</code>"
-    )
-
-
-# ---------------- BUSINESS CONNECTION ----------------
-
-@dp.business_connection()
-async def business_connection_handler(
-    connection: BusinessConnection
-):
-    owner = connection.user
-    rights = connection.rights
-
-    can_reply = bool(rights and rights.can_reply)
-
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("""
-            INSERT OR REPLACE INTO connections
-            (connection_id, owner_id, owner_username, owner_name,
-             is_enabled, can_reply)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (
-            connection.id,
-            owner.id,
-            owner.username,
-            owner.full_name,
-            int(connection.is_enabled),
-            int(can_reply)
-        ))
-
+        await db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, value))
         await db.commit()
 
-    logging.info(
-        "Business connection updated: owner=%s enabled=%s can_reply=%s",
-        owner.id,
-        connection.is_enabled,
-        can_reply
-    )
+async def is_admin(tg_id: int) -> bool:
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT 1 FROM admins WHERE tg_id=?", (tg_id,)) as cur:
+            return await cur.fetchone() is not None
 
-    if owner.id == ADMIN_ID:
-        text = (
-            "✅ <b>Business-подключение получено!</b>\n\n"
-            f"Статус: {'активно' if connection.is_enabled else 'отключено'}\n"
-            f"Право отправки: {'есть' if can_reply else 'нет'}"
-        )
+async def ensure_user(tg_id: int, referrer_id: int | None = None):
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT id, referrer_id FROM users WHERE id=?", (tg_id,)) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            await db.execute(
+                "INSERT INTO users VALUES (?,?,0,?)",
+                (tg_id, referrer_id if referrer_id != tg_id else None,
+                 datetime.datetime.utcnow().isoformat())
+            )
+            await db.commit()
 
+# ==================== КЛАВИАТУРЫ ====================
+def main_kb():
+    return ReplyKeyboardMarkup(keyboard=[
+        [KeyboardButton(text="🛍 Каталог")],
+        [KeyboardButton(text="👤 Профиль"), KeyboardButton(text="🎁 Рефералы")],
+        [KeyboardButton(text="ℹ️ О магазине")],
+    ], resize_keyboard=True)
+
+def admin_kb():
+    return ReplyKeyboardMarkup(keyboard=[
+        [KeyboardButton(text="📦 Товары"), KeyboardButton(text="💳 Оплаты")],
+        [KeyboardButton(text="📊 Статистика"), KeyboardButton(text="⚙️ Настройки")],
+        [KeyboardButton(text="👥 Админы"), KeyboardButton(text="⬅️ В меню")],
+    ], resize_keyboard=True)
+
+def product_kb(pid: int):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="💳 Купить", callback_data=f"buy:{pid}")]
+    ])
+
+def pay_kb(oid: int):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Я оплатил, отправить скрин", callback_data=f"shot:{oid}")],
+        [InlineKeyboardButton(text="❌ Отмена", callback_data=f"cancel:{oid}")],
+    ])
+
+def admin_order_kb(oid: int):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"aprove:{oid}"),
+         InlineKeyboardButton(text="❌ Отклонить", callback_data=f"reject:{oid}")]
+    ])
+
+# ==================== FSM ====================
+class AddProduct(StatesGroup):
+    name = State(); desc = State(); price = State()
+    discount = State(); coords = State(); photo = State(); loc_photo = State(); category = State()
+
+class EditPrice(StatesGroup):
+    value = State()
+
+class EditDiscount(StatesGroup):
+    value = State()
+
+class Screenshot(StatesGroup):
+    waiting = State()
+
+class SettingsFSM(StatesGroup):
+    wallet = State(); card = State(); ref = State(); policy = State()
+
+class AddAdmin(StatesGroup):
+    tg_id = State()
+
+# ==================== РОУТЕР ====================
+router = Router()
+
+# ---------- СТАРТ ----------
+@router.message(CommandStart())
+async def start(m: Message):
+    ref = None
+    parts = m.text.split()
+    if len(parts) > 1 and parts[1].startswith("ref_"):
         try:
-            await bot.send_message(ADMIN_ID, text)
-        except TelegramAPIError:
+            ref = int(parts[1][4:])
+        except ValueError:
+            ref = None
+    await ensure_user(m.from_user.id, ref)
+
+    text = (
+        f"👋 Добро пожаловать в <b>{SHOP_NAME}</b>!\n\n"
+        "🛍 Удобный каталог\n💳 Оплата крипто/картой\n📦 Выдача координат и фото после подтверждения\n🎁 Реферальная программа\n\n"
+        "Выбери раздел ниже."
+    )
+    await m.answer(text, reply_markup=main_kb(), parse_mode="HTML")
+
+# ---------- КАТАЛОГ ----------
+@router.message(F.text == "🛍 Каталог")
+async def catalog(m: Message):
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT id, name, price, discount FROM products WHERE active=1") as cur:
+            rows = await cur.fetchall()
+    if not rows:
+        await m.answer("Каталог пуст. Загляни позже.")
+        return
+    kb = []
+    for pid, name, price, disc in rows:
+        final = price * (1 - disc / 100) if disc else price
+        label = f"{name} — {final:.0f} ₽" + (f" (скидка {disc:.0f}%)" if disc else "")
+        kb.append([InlineKeyboardButton(text=label, callback_data=f"prod:{pid}")])
+    await m.answer("🛍 <b>Каталог товаров</b>", reply_markup=InlineKeyboardMarkup(inline_keyboard=kb), parse_mode="HTML")
+
+@router.callback_query(F.data.startswith("prod:"))
+async def product_card(c: CallbackQuery):
+    pid = int(c.data.split(":")[1])
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT name, description, price, discount, photo_id FROM products WHERE id=?", (pid,)) as cur:
+            row = await cur.fetchone()
+    if not row:
+        await c.answer("Товар не найден", show_alert=True); return
+    name, desc, price, disc, photo = row
+    final = price * (1 - disc / 100) if disc else price
+    txt = f"<b>{name}</b>\n\n{desc}\n\n"
+    txt += f"Цена: <s>{price:.0f} ₽</s> <b>{final:.0f} ₽</b>" if disc else f"Цена: <b>{final:.0f} ₽</b>"
+    if photo:
+        await c.message.answer_photo(photo, caption=txt, reply_markup=product_kb(pid), parse_mode="HTML")
+    else:
+        await c.message.answer(txt, reply_markup=product_kb(pid), parse_mode="HTML")
+    await c.answer()
+
+# ---------- ПОКУПКА ----------
+@router.callback_query(F.data.startswith("buy:"))
+async def buy(c: CallbackQuery):
+    pid = int(c.data.split(":")[1])
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT name, price, discount FROM products WHERE id=? AND active=1", (pid,)) as cur:
+            row = await cur.fetchone()
+    if not row:
+        await c.answer("Товар недоступен", show_alert=True); return
+    name, price, disc = row
+    amount = price * (1 - disc / 100) if disc else price
+
+    card_on = await get_setting("card_enabled") == "1"
+    text = f"🛒 <b>{name}</b>\nСумма к оплате: <b>{amount:.0f} ₽</b>\n\n"
+    text += f"<b>Крипто-кошелёк:</b>\n<code>{await get_setting('crypto_wallet')}</code>\n"
+    if card_on:
+        text += f"\n<b>Карта:</b>\n<code>{await get_setting('card_number')}</code>\n"
+    text += "\nПосле оплаты нажми кнопку и отправь скриншот."
+
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "INSERT INTO orders (user_id, product_id, amount, method, status, created_at) VALUES (?,?,?,?,?,?)",
+            (c.from_user.id, pid, amount, "crypto" if not card_on else "crypto/card",
+             "pending_payment", datetime.datetime.utcnow().isoformat())
+        )
+        oid = cur.lastrowid
+        await db.commit()
+    await c.message.answer(text, reply_markup=pay_kb(oid), parse_mode="HTML")
+    await c.answer()
+
+@router.callback_query(F.data.startswith("cancel:"))
+async def cancel_order(c: CallbackQuery):
+    oid = int(c.data.split(":")[1])
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("UPDATE orders SET status='cancelled' WHERE id=? AND status='pending_payment'", (oid,))
+        await db.commit()
+    await c.message.edit_text("❌ Заказ отменён.")
+    await c.answer()
+
+@router.callback_query(F.data.startswith("shot:"))
+async def ask_shot(c: CallbackQuery, state: FSMContext):
+    oid = int(c.data.split(":")[1])
+    await state.update_data(order_id=oid)
+    await state.set_state(Screenshot.waiting)
+    await c.message.answer("📎 Отправь скриншот оплаты одним сообщением (фото).")
+    await c.answer()
+
+@router.message(StateFilter(Screenshot.waiting), F.photo)
+async def got_shot(m: Message, state: FSMContext):
+    data = await state.get_data()
+    oid = data.get("order_id")
+    file_id = m.photo[-1].file_id
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT user_id, product_id, amount FROM orders WHERE id=?", (oid,)) as cur:
+            row = await cur.fetchone()
+        if not row:
+            await m.answer("Заказ не найден"); await state.clear(); return
+        user_id, pid, amount = row
+        await db.execute("UPDATE orders SET status='checking', screenshot_id=? WHERE id=?", (file_id, oid))
+        await db.commit()
+        async with db.execute("SELECT name FROM products WHERE id=?", (pid,)) as cur:
+            pname = (await cur.fetchone())[0]
+    await state.clear()
+    await m.answer("✅ Скриншот получен. Ожидай подтверждения.")
+    # уведомить всех админов
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT tg_id FROM admins") as cur:
+            admins = [r[0] for r in await cur.fetchall()]
+    for a in admins:
+        try:
+            await m.bot.send_photo(a, file_id,
+                caption=f"💳 <b>Новая оплата</b>\nЗаказ #{oid}\nТовар: {pname}\nСумма: {amount:.0f} ₽\nКлиент: <code>{user_id}</code>",
+                reply_markup=admin_order_kb(oid), parse_mode="HTML")
+        except Exception:
             pass
 
+@router.message(StateFilter(Screenshot.waiting))
+async def shot_wrong(m: Message):
+    await m.answer("Нужно отправить именно фото (скриншот).")
 
-# ---------------- SAVE BUSINESS CHATS ----------------
-
-@dp.business_message()
-async def business_message_handler(message: Message):
-    if not message.business_connection_id:
-        return
-
-    if message.chat.type != ChatType.PRIVATE:
-        return
-
-    connection = await bot.get_business_connection(
-        message.business_connection_id
-    )
-
-    # Не сохраняем собственные исходящие сообщения.
-    if message.from_user and message.from_user.id == connection.user.id:
-        return
-
-    # Не сохраняем сообщения, отправленные самим бизнес-ботом.
-    if message.sender_business_bot:
-        return
-
-    if not message.from_user:
-        return
-
-    # Владелец NFT не должен запускать бота.
-    # Его чат автоматически сохраняется из обычной переписки.
+# ---------- ПОДТВЕРЖДЕНИЕ АДМИНОМ ----------
+@router.callback_query(F.data.startswith("aprove:"))
+async def approve(c: CallbackQuery):
+    if not await is_admin(c.from_user.id):
+        await c.answer("Нет доступа", show_alert=True); return
+    oid = int(c.data.split(":")[1])
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("""
-            INSERT INTO business_chats
-            (connection_id, chat_id, username, first_name, last_incoming)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(connection_id, chat_id)
-            DO UPDATE SET
-                username = excluded.username,
-                first_name = excluded.first_name,
-                last_incoming = excluded.last_incoming
-        """, (
-            message.business_connection_id,
-            message.chat.id,
-            message.from_user.username,
-            message.from_user.first_name,
-            now_ts()
-        ))
-
+        async with db.execute("SELECT user_id, product_id, amount, status FROM orders WHERE id=?", (oid,)) as cur:
+            row = await cur.fetchone()
+        if not row or row[3] != "checking":
+            await c.answer("Заказ уже обработан", show_alert=True); return
+        user_id, pid, amount, _ = row
+        await db.execute("UPDATE orders SET status='delivered' WHERE id=?", (oid,))
         await db.commit()
+        async with db.execute("SELECT name, coords, location_photo_id FROM products WHERE id=?", (pid,)) as cur:
+            pname, coords, loc_photo = await cur.fetchone()
+        # реферальный бонус
+        async with db.execute("SELECT referrer_id FROM users WHERE id=?", (user_id,)) as cur:
+            rr = await cur.fetchone()
+        ref_percent = float(await get_setting("ref_percent"))
+        if rr and rr[0] and ref_percent > 0:
+            bonus = amount * ref_percent / 100
+            await db.execute("UPDATE users SET balance = balance + ? WHERE id=?", (bonus, rr[0]))
+            await db.commit()
+            try:
+                await c.bot.send_message(rr[0], f"🎁 Тебе начислено {bonus:.0f} ₽ за реферала!")
+            except Exception:
+                pass
+    txt = f"✅ <b>Оплата подтверждена!</b>\n\nТовар: <b>{pname}</b>\n📍 Координаты: <code>{coords}</code>"
+    await c.bot.send_message(user_id, txt, parse_mode="HTML")
+    if loc_photo:
+        await c.bot.send_photo(user_id, loc_photo, caption="📸 Фото места товара")
+    await c.message.edit_caption(caption=(c.message.caption or "") + "\n\n✅ ПОДТВЕРЖДЕНО")
+    await c.answer("Подтверждено")
 
+@router.callback_query(F.data.startswith("reject:"))
+async def reject(c: CallbackQuery):
+    if not await is_admin(c.from_user.id):
+        await c.answer("Нет доступа", show_alert=True); return
+    oid = int(c.data.split(":")[1])
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT user_id FROM orders WHERE id=?", (oid,)) as cur:
+            row = await cur.fetchone()
+        await db.execute("UPDATE orders SET status='rejected' WHERE id=?", (oid,))
+        await db.commit()
+    if row:
+        try:
+            await c.bot.send_message(row[0], "❌ Оплата отклонена. Свяжись с админом если это ошибка.")
+        except Exception:
+            pass
+    await c.message.edit_caption(caption=(c.message.caption or "") + "\n\n❌ ОТКЛОНЕНО")
+    await c.answer("Отклонено")
 
-# ---------------- STATUS ----------------
+# ---------- ПРОФИЛЬ / РЕФЕРАЛЫ / ПОЛИТИКА ----------
+@router.message(F.text == "👤 Профиль")
+async def profile(m: Message):
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT balance FROM users WHERE id=?", (m.from_user.id,)) as cur:
+            row = await cur.fetchone()
+        async with db.execute("SELECT COUNT(*) FROM orders WHERE user_id=? AND status='delivered'", (m.from_user.id,)) as cur:
+            orders = (await cur.fetchone())[0]
+    bal = row[0] if row else 0
+    await m.answer(f"👤 <b>Профиль</b>\n\nID: <code>{m.from_user.id}</code>\nБаланс: <b>{bal:.0f} ₽</b>\nПокупок: {orders}",
+                   parse_mode="HTML")
 
-@dp.message(Command("status"))
-async def status_handler(message: Message):
-    if message.from_user.id != ADMIN_ID:
+@router.message(F.text == "🎁 Рефералы")
+async def refs(m: Message):
+    link = f"https://t.me/{(await m.bot.me()).username}?start=ref_{m.from_user.id}"
+    percent = await get_setting("ref_percent")
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT COUNT(*) FROM users WHERE referrer_id=?", (m.from_user.id,)) as cur:
+            cnt = (await cur.fetchone())[0]
+    await m.answer(
+        f"🎁 <b>Реферальная программа</b>\n\nТвоя ссылка:\n<code>{link}</code>\n\n"
+        f"Приглашено: <b>{cnt}</b>\nБонус с каждой покупки: <b>{percent}%</b>",
+        parse_mode="HTML")
+
+@router.message(F.text == "ℹ️ О магазине")
+async def about(m: Message):
+    policy = await get_setting("policy_text")
+    await m.answer(
+        f"ℹ️ <b>{SHOP_NAME}</b>\n\n{policy}\n\n"
+        "📌 Гарантии: координаты выдаются после подтверждения оплаты.\n"
+        "📌 Поддержка — только через админа.",
+        parse_mode="HTML")
+
+# ==================== АДМИН ПАНЕЛЬ ====================
+@router.message(Command("admin"))
+async def admin_cmd(m: Message):
+    if not await is_admin(m.from_user.id):
+        await m.answer("⛔ Нет доступа.")
         return
+    await m.answer("🛠 <b>Админ-панель</b>", reply_markup=admin_kb(), parse_mode="HTML")
 
-    connection = await get_connection(ADMIN_ID)
+@router.message(F.text == "⬅️ В меню")
+async def back_menu(m: Message):
+    await m.answer("Главное меню", reply_markup=main_kb())
 
-    if not connection:
-        return await message.answer(
-            "❌ Business не подключён или отсутствует право can_reply.\n\n"
-            "Подключи бота в настройках Telegram Business."
-        )
+# ---- ТОВАРЫ ----
+@router.message(F.text == "📦 Товары")
+async def admin_products(m: Message):
+    if not await is_admin(m.from_user.id): return
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT id, name, price, discount, active FROM products") as cur:
+            rows = await cur.fetchall()
+    kb = [[InlineKeyboardButton(text="➕ Добавить товар", callback_data="addprod")]]
+    for pid, name, price, disc, active in rows:
+        mark = "✅" if active else "🚫"
+        kb.append([InlineKeyboardButton(text=f"{mark} {name} | {price:.0f}₽", callback_data=f"editp:{pid}")])
+    await m.answer("📦 <b>Товары</b>", reply_markup=InlineKeyboardMarkup(inline_keyboard=kb), parse_mode="HTML")
 
-    await message.answer(
-        "✅ <b>Business подключён</b>\n\n"
-        f"Аккаунт: @{connection['owner_username'] or 'без username'}\n"
-        f"ID: <code>{connection['owner_id']}</code>\n"
-        f"Отправка сообщений: {'разрешена' if connection['can_reply'] else 'запрещена'}"
-    )
+@router.callback_query(F.data == "addprod")
+async def addprod_start(c: CallbackQuery, state: FSMContext):
+    if not await is_admin(c.from_user.id): return
+    await state.set_state(AddProduct.name)
+    await c.message.answer("1/8. Введи <b>название</b> товара:", parse_mode="HTML")
+    await c.answer()
 
+@router.message(StateFilter(AddProduct.name))
+async def ap_name(m: Message, state: FSMContext):
+    await state.update_data(name=m.text); await state.set_state(AddProduct.desc)
+    await m.answer("2/8. Введи <b>описание</b>:", parse_mode="HTML")
 
-# ---------------- CREATE OFFER ----------------
+@router.message(StateFilter(AddProduct.desc))
+async def ap_desc(m: Message, state: FSMContext):
+    await state.update_data(desc=m.text); await state.set_state(AddProduct.category)
+    await m.answer("3/8. Введи <b>категорию</b> (например: Электроника):", parse_mode="HTML")
 
-@dp.message(Command("off"))
-async def offer_handler(message: Message):
-    if message.from_user.id != ADMIN_ID:
-        return await message.answer("⛔ Нет доступа.")
+@router.message(StateFilter(AddProduct.category))
+async def ap_cat(m: Message, state: FSMContext):
+    await state.update_data(category=m.text); await state.set_state(AddProduct.price)
+    await m.answer("4/8. Введи <b>цену</b> (число):", parse_mode="HTML")
 
-    args = (message.text or "").split()
-
-    if len(args) != 5:
-        return await message.answer(
-            "❌ Неверный формат.\n\n"
-            "Используй:\n"
-            "<code>/off @username NFT_LINK сумма star/ton</code>\n\n"
-            "Пример:\n"
-            "<code>/off @username "
-            "https://t.me/nft/StellarRocket-110699 1500 ton</code>"
-        )
-
-    _, seller_username, nft_url, amount, currency = args
-
-    currency = currency.lower()
-
-    if currency not in ("star", "ton"):
-        return await message.answer(
-            "❌ Валюта должна быть <code>star</code> или <code>ton</code>."
-        )
-
-    try:
-        amount_value = float(amount.replace(",", "."))
-        if amount_value <= 0:
-            raise ValueError
+@router.message(StateFilter(AddProduct.price))
+async def ap_price(m: Message, state: FSMContext):
+    try: price = float(m.text.replace(",", "."))
     except ValueError:
-        return await message.answer("❌ Укажи корректную сумму.")
+        await m.answer("Введи число."); return
+    await state.update_data(price=price); await state.set_state(AddProduct.discount)
+    await m.answer("5/8. Введи <b>скидку в %</b> (0 если нет):", parse_mode="HTML")
 
-    nft_name = parse_nft_link(nft_url)
+@router.message(StateFilter(AddProduct.discount))
+async def ap_disc(m: Message, state: FSMContext):
+    try: disc = float(m.text.replace(",", "."))
+    except ValueError:
+        await m.answer("Введи число."); return
+    await state.update_data(discount=disc); await state.set_state(AddProduct.coords)
+    await m.answer("6/8. Введи <b>координаты</b> выдачи:", parse_mode="HTML")
 
-    if not nft_name:
-        return await message.answer(
-            "❌ Не удалось распознать NFT-ссылку.\n"
-            "Пример: https://t.me/nft/StellarRocket-110699"
+@router.message(StateFilter(AddProduct.coords))
+async def ap_coords(m: Message, state: FSMContext):
+    await state.update_data(coords=m.text); await state.set_state(AddProduct.loc_photo)
+    await m.answer("7/8. Отправь <b>фото места товара</b> или напиши <code>нет</code>:", parse_mode="HTML")
+
+@router.message(StateFilter(AddProduct.loc_photo))
+async def ap_locphoto(m: Message, state: FSMContext):
+    if m.photo:
+        await state.update_data(loc_photo=m.photo[-1].file_id)
+    else:
+        await state.update_data(loc_photo=None)
+    await state.set_state(AddProduct.photo)
+    await m.answer("8/8. Отправь <b>фото товара</b> для каталога или <code>нет</code>:", parse_mode="HTML")
+
+@router.message(StateFilter(AddProduct.photo))
+async def ap_photo(m: Message, state: FSMContext):
+    if m.photo:
+        await state.update_data(photo=m.photo[-1].file_id)
+    else:
+        await state.update_data(photo=None)
+    d = await state.get_data()
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "INSERT INTO products (name, description, price, discount, photo_id, coords, location_photo_id, category, active) VALUES (?,?,?,?,?,?,?,?,1)",
+            (d["name"], d["desc"], d["price"], d["discount"], d.get("photo"),
+             d["coords"], d.get("loc_photo"), d["category"])
         )
+        await db.commit()
+    await state.clear()
+    await m.answer("✅ Товар добавлен.", reply_markup=admin_kb())
 
-    connection = await get_connection(ADMIN_ID)
+@router.callback_query(F.data.startswith("editp:"))
+async def editp(c: CallbackQuery):
+    if not await is_admin(c.from_user.id): return
+    pid = int(c.data.split(":")[1])
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✏️ Изменить цену", callback_data=f"pp:{pid}")],
+        [InlineKeyboardButton(text="🏷 Изменить скидку", callback_data=f"pd:{pid}")],
+        [InlineKeyboardButton(text="🔄 Скрыть/Показать", callback_data=f"pt:{pid}")],
+        [InlineKeyboardButton(text="🗑 Удалить", callback_data=f"pdel:{pid}")],
+    ])
+    await c.message.answer(f"Товар #{pid}. Действия:", reply_markup=kb); await c.answer()
 
-    if not connection:
-        return await message.answer(
-            "❌ Нет активного Business-подключения с правом отправки."
-        )
+@router.callback_query(F.data.startswith("pp:"))
+async def price_edit(c: CallbackQuery, state: FSMContext):
+    await state.update_data(pid=int(c.data.split(":")[1]))
+    await state.set_state(EditPrice.value)
+    await c.message.answer("Введи новую цену:"); await c.answer()
 
-    # Ищем владельца NFT среди чатов, в которых было входящее сообщение.
-    seller = await get_seller(
-        connection["connection_id"],
-        seller_username
-    )
+@router.message(StateFilter(EditPrice.value))
+async def price_save(m: Message, state: FSMContext):
+    d = await state.get_data()
+    try: v = float(m.text.replace(",", "."))
+    except ValueError: await m.answer("Число."); return
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("UPDATE products SET price=? WHERE id=?", (v, d["pid"])); await db.commit()
+    await state.clear(); await m.answer(f"✅ Цена обновлена: {v:.0f} ₽")
 
-    if not seller:
-        return await message.answer(
-            "❌ Не нашёл этот username среди доступных Business-чатов.\n\n"
-            "Убедись, что владелец NFT написал тебе после подключения бота "
-            "и что его username указан правильно.\n\n"
-            "Владелец NFT не должен запускать бота."
-        )
+@router.callback_query(F.data.startswith("pd:"))
+async def disc_edit(c: CallbackQuery, state: FSMContext):
+    await state.update_data(pid=int(c.data.split(":")[1]))
+    await state.set_state(EditDiscount.value)
+    await c.message.answer("Введи скидку в % (0 = отключить):"); await c.answer()
 
-    # Проверяем 24-часовое окно Telegram Business.
-    if now_ts() - seller["last_incoming"] > 24 * 60 * 60:
-        return await message.answer(
-            "Последнее входящее сообщение от этого пользователя "
-            "было более 24 часов назад.\n\n"
-            "Telegram Business не разрешает боту отвечать в этом чате. "
-            "Попроси владельца подарка написать тебе ещё раз."
-        )
+@router.message(StateFilter(EditDiscount.value))
+async def disc_save(m: Message, state: FSMContext):
+    d = await state.get_data()
+    try: v = float(m.text.replace(",", "."))
+    except ValueError: await m.answer("Число."); return
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("UPDATE products SET discount=? WHERE id=?", (v, d["pid"])); await db.commit()
+    await state.clear(); await m.answer(f"✅ Скидка: {v:.0f}%")
 
-    try:
-        nft_link = f"https://t.me/nft/{nft_name}"
-        symbol = format_currency(currency)
-        buyer_label = (
-            connection["owner_name"]
-            or (f"@{connection['owner_username']}" if connection["owner_username"] else "Покупатель")
-        )
+@router.callback_query(F.data.startswith("pt:"))
+async def toggle(c: CallbackQuery):
+    pid = int(c.data.split(":")[1])
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("UPDATE products SET active = 1 - active WHERE id=?", (pid,)); await db.commit()
+    await c.answer("Статус изменён")
 
-        offer_text = (
-            f"{buyer_label} предлагает Вам\n"
-            f"<b>{amount} {symbol}</b> за подарок {nft_name}.\n\n"
-            "Предложение действует ещё 12ч 00м.\n"
-            f"Telegram — <a href=\"{nft_link}\">{nft_name}</a>"
-        )
+@router.callback_query(F.data.startswith("pdel:"))
+async def pdel(c: CallbackQuery):
+    pid = int(c.data.split(":")[1])
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("DELETE FROM products WHERE id=?", (pid,)); await db.commit()
+    await c.answer("Удалено")
 
-        sent_message = await bot.send_message(
-            chat_id=seller["chat_id"],
-            business_connection_id=connection["connection_id"],
-            text=offer_text,
-            reply_markup=offer_keyboard(0),
-            disable_web_page_preview=False
-        )
-
-        # Создаём запись оффера и заменяем временную кнопку на правильный ID.
+# ---- ОПЛАТЫ ----
+@router.message(F.text == "💳 Оплаты")
+async def admin_orders(m: Message):
+    if not await is_admin(m.from_user.id): return
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT id, user_id, amount, product_id FROM orders WHERE status='checking'") as cur:
+            rows = await cur.fetchall()
+    if not rows:
+        await m.answer("Нет заказов на проверке."); return
+    for oid, uid, amount, pid in rows:
         async with aiosqlite.connect(DB_PATH) as db:
-            cursor = await db.execute("""
-                INSERT INTO offers (
-                    connection_id,
-                    owner_id,
-                    owner_username,
-                    owner_name,
-                    seller_id,
-                    seller_username,
-                    seller_name,
-                    chat_id,
-                    message_id,
-                    nft_url,
-                    nft_name,
-                    amount,
-                    currency,
-                    status,
-                    created_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
-            """, (
-                connection["connection_id"],
-                connection["owner_id"],
-                connection["owner_username"],
-                connection["owner_name"],
-                seller["chat_id"],
-                seller["username"],
-                seller["first_name"],
-                seller["chat_id"],
-                sent_message.message_id,
-                nft_link,
-                nft_name,
-                amount,
-                currency,
-                now_ts()
-            ))
+            async with db.execute("SELECT name FROM products WHERE id=?", (pid,)) as cur:
+                pname = (await cur.fetchone())[0]
+            async with db.execute("SELECT screenshot_id FROM orders WHERE id=?", (oid,)) as cur:
+                shot = (await cur.fetchone())[0]
+        caption = f"Заказ #{oid}\nТовар: {pname}\nСумма: {amount:.0f} ₽\nКлиент: <code>{uid}</code>"
+        if shot:
+            await m.answer_photo(shot, caption=caption, reply_markup=admin_order_kb(oid), parse_mode="HTML")
+        else:
+            await m.answer(caption, reply_markup=admin_order_kb(oid), parse_mode="HTML")
 
-            offer_id = cursor.lastrowid
-            await db.commit()
+# ---- СТАТИСТИКА ----
+@router.message(F.text == "📊 Статистика")
+async def stats(m: Message):
+    if not await is_admin(m.from_user.id): return
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT COUNT(*) FROM users") as cur: users = (await cur.fetchone())[0]
+        async with db.execute("SELECT COUNT(*) FROM orders WHERE status='delivered'") as cur: orders = (await cur.fetchone())[0]
+        async with db.execute("SELECT COALESCE(SUM(amount),0) FROM orders WHERE status='delivered'") as cur: rev = (await cur.fetchone())[0]
+        async with db.execute("SELECT COUNT(*) FROM orders WHERE status='checking'") as cur: pend = (await cur.fetchone())[0]
+    await m.answer(
+        f"📊 <b>Статистика</b>\n\n"
+        f"👥 Пользователей: <b>{users}</b>\n"
+        f"📦 Выполнено заказов: <b>{orders}</b>\n"
+        f"💰 Выручка: <b>{rev:.0f} ₽</b>\n"
+        f"⏳ На проверке: <b>{pend}</b>", parse_mode="HTML")
 
-        await bot.edit_message_reply_markup(
-            chat_id=seller["chat_id"],
-            message_id=sent_message.message_id,
-            business_connection_id=connection["connection_id"],
-            reply_markup=offer_keyboard(offer_id)
-        )
+# ---- НАСТРОЙКИ ----
+@router.message(F.text == "⚙️ Настройки")
+async def settings_menu(m: Message):
+    if not await is_admin(m.from_user.id): return
+    card = await get_setting("card_enabled")
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"💳 Карта: {'ВКЛ' if card=='1' else 'ВЫКЛ'}", callback_data="toggle_card")],
+        [InlineKeyboardButton(text="🔑 Крипто-кошелёк", callback_data="set_wallet")],
+        [InlineKeyboardButton(text="💳 Номер карты", callback_data="set_card")],
+        [InlineKeyboardButton(text="🎁 % рефералам", callback_data="set_ref")],
+        [InlineKeyboardButton(text="📜 Политика", callback_data="set_policy")],
+    ])
+    await m.answer("⚙️ <b>Настройки</b>", reply_markup=kb, parse_mode="HTML")
 
-        await message.answer(
-            f"Предложение для @{seller_username.lstrip('@')} отправлено.\n"
-            f"<b>{amount} {symbol}</b> за подарок {nft_name} (#{offer_id})."
-        )
+@router.callback_query(F.data == "toggle_card")
+async def toggle_card(c: CallbackQuery):
+    if not await is_admin(c.from_user.id): return
+    cur = await get_setting("card_enabled")
+    await set_setting("card_enabled", "0" if cur == "1" else "1")
+    await settings_menu(c.message); await c.answer("Изменено")
 
-    except TelegramAPIError as error:
-        logging.exception("Offer sending error")
-        await message.answer(
-            "Telegram не разрешил отправить предложение.\n\n"
-            f"<code>{str(error)[:700]}</code>"
-        )
+@router.callback_query(F.data == "set_wallet")
+async def set_wallet_start(c: CallbackQuery, state: FSMContext):
+    await state.set_state(SettingsFSM.wallet)
+    await c.message.answer("Введи адрес крипто-кошелька:"); await c.answer()
 
+@router.message(StateFilter(SettingsFSM.wallet))
+async def set_wallet_save(m: Message, state: FSMContext):
+    await set_setting("crypto_wallet", m.text); await state.clear()
+    await m.answer("✅ Кошелёк обновлён", reply_markup=admin_kb())
 
-# ---------------- ACCEPT / DECLINE ----------------
+@router.callback_query(F.data == "set_card")
+async def set_card_start(c: CallbackQuery, state: FSMContext):
+    await state.set_state(SettingsFSM.card)
+    await c.message.answer("Введи номер карты:"); await c.answer()
 
-@dp.callback_query(F.data.startswith("accept:"))
-async def accept_offer(callback: CallbackQuery):
-    try:
-        offer_id = int(callback.data.split(":")[1])
-    except (ValueError, IndexError):
-        return await callback.answer("Некорректное предложение.", show_alert=True)
+@router.message(StateFilter(SettingsFSM.card))
+async def set_card_save(m: Message, state: FSMContext):
+    await set_setting("card_number", m.text); await state.clear()
+    await m.answer("✅ Карта обновлена", reply_markup=admin_kb())
 
-    offer = await get_offer(offer_id)
+@router.callback_query(F.data == "set_ref")
+async def set_ref_start(c: CallbackQuery, state: FSMContext):
+    await state.set_state(SettingsFSM.ref)
+    await c.message.answer("Введи % рефералам (например 5):"); await c.answer()
 
-    if not offer:
-        return await callback.answer("Предложение не найдено.", show_alert=True)
+@router.message(StateFilter(SettingsFSM.ref))
+async def set_ref_save(m: Message, state: FSMContext):
+    try: float(m.text.replace(",", "."))
+    except ValueError: await m.answer("Число."); return
+    await set_setting("ref_percent", m.text.replace(",", "."))
+    await state.clear(); await m.answer("✅ % обновлён", reply_markup=admin_kb())
 
-    # Только владелец NFT может принять предложение.
-    if callback.from_user.id != offer["seller_id"]:
-        return await callback.answer(
-            "Это предложение адресовано другому пользователю.",
-            show_alert=True
-        )
+@router.callback_query(F.data == "set_policy")
+async def set_policy_start(c: CallbackQuery, state: FSMContext):
+    await state.set_state(SettingsFSM.policy)
+    await c.message.answer("Введи текст политики:"); await c.answer()
 
-    if offer["status"] != "pending":
-        return await callback.answer("Предложение уже обработано.")
+@router.message(StateFilter(SettingsFSM.policy))
+async def set_policy_save(m: Message, state: FSMContext):
+    await set_setting("policy_text", m.text); await state.clear()
+    await m.answer("✅ Политика обновлена", reply_markup=admin_kb())
 
-    try:
-        symbol = format_currency(offer["currency"])
-        buyer_label = (
-            offer["owner_name"]
-            or (f"@{offer['owner_username']}" if offer["owner_username"] else "Покупатель")
-        )
+# ---- АДМИНЫ ----
+@router.message(F.text == "👥 Админы")
+async def admins_menu(m: Message):
+    if not await is_admin(m.from_user.id): return
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="➕ Добавить админа", callback_data="add_admin")],
+        [InlineKeyboardButton(text="📋 Список", callback_data="list_admins")],
+    ])
+    await m.answer("👥 <b>Админы</b>", reply_markup=kb, parse_mode="HTML")
 
-        await bot.edit_message_text(
-            chat_id=offer["chat_id"],
-            message_id=offer["message_id"],
-            business_connection_id=offer["connection_id"],
-            text=(
-                f"Вы приняли предложение от {buyer_label}\n"
-                f"<b>{offer['amount']} {symbol}</b> за подарок {offer['nft_name']}.\n\n"
-                f"Telegram — <a href=\"{offer['nft_url']}\">{offer['nft_name']}</a>"
-            ),
-            reply_markup=accepted_keyboard(
-                offer["owner_username"],
-                offer["owner_id"]
-            ),
-            disable_web_page_preview=False
-        )
+@router.callback_query(F.data == "add_admin")
+async def add_admin_start(c: CallbackQuery, state: FSMContext):
+    await state.set_state(AddAdmin.tg_id)
+    await c.message.answer("Введи Telegram ID нового админа:"); await c.answer()
 
-        async with aiosqlite.connect(DB_PATH) as db:
-            await db.execute(
-                "UPDATE offers SET status = 'accepted' WHERE id = ?",
-                (offer_id,)
-            )
-            await db.commit()
+@router.message(StateFilter(AddAdmin.tg_id))
+async def add_admin_save(m: Message, state: FSMContext):
+    try: uid = int(m.text)
+    except ValueError: await m.answer("ID — это число."); return
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("INSERT OR IGNORE INTO admins VALUES (?)", (uid,)); await db.commit()
+    await state.clear(); await m.answer(f"✅ {uid} теперь админ", reply_markup=admin_kb())
 
-        await callback.answer("Предложение принято.")
+@router.callback_query(F.data == "list_admins")
+async def list_admins(c: CallbackQuery):
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT tg_id FROM admins") as cur:
+            ids = [r[0] for r in await cur.fetchall()]
+    await c.message.answer("Админы:\n" + "\n".join(f"<code>{i}</code>" for i in ids), parse_mode="HTML")
+    await c.answer()
 
-        seller_label = (
-            offer["seller_name"]
-            or (f"@{offer['seller_username']}" if offer["seller_username"] else "Владелец")
-        )
-
-        await bot.send_message(
-            offer["owner_id"],
-            f"{seller_label} принял Ваше предложение\n"
-            f"<b>{offer['amount']} {symbol}</b> за подарок {offer['nft_name']} (#{offer_id}).\n\n"
-            f"Telegram — <a href=\"{offer['nft_url']}\">{offer['nft_name']}</a>",
-            disable_web_page_preview=False
-        )
-
-    except TelegramAPIError as error:
-        logging.exception("Accept offer error")
-        await callback.answer(
-            f"Не удалось обработать предложение: {str(error)[:150]}",
-            show_alert=True
-        )
-
-
-@dp.callback_query(F.data.startswith("decline:"))
-async def decline_offer(callback: CallbackQuery):
-    try:
-        offer_id = int(callback.data.split(":")[1])
-    except (ValueError, IndexError):
-        return await callback.answer("Некорректное предложение.", show_alert=True)
-
-    offer = await get_offer(offer_id)
-
-    if not offer:
-        return await callback.answer("Предложение не найдено.", show_alert=True)
-
-    if callback.from_user.id != offer["seller_id"]:
-        return await callback.answer(
-            "Это предложение адресовано другому пользователю.",
-            show_alert=True
-        )
-
-    if offer["status"] != "pending":
-        return await callback.answer("Предложение уже обработано.")
-
-    try:
-        symbol = format_currency(offer["currency"])
-        buyer_label = (
-            offer["owner_name"]
-            or (f"@{offer['owner_username']}" if offer["owner_username"] else "Покупатель")
-        )
-
-        await bot.edit_message_text(
-            chat_id=offer["chat_id"],
-            message_id=offer["message_id"],
-            business_connection_id=offer["connection_id"],
-            text=(
-                f"Вы отклонили предложение от {buyer_label}\n"
-                f"<b>{offer['amount']} {symbol}</b> за подарок {offer['nft_name']}.\n\n"
-                f"Telegram — <a href=\"{offer['nft_url']}\">{offer['nft_name']}</a>"
-            ),
-            disable_web_page_preview=False
-        )
-
-        async with aiosqlite.connect(DB_PATH) as db:
-            await db.execute(
-                "UPDATE offers SET status = 'declined' WHERE id = ?",
-                (offer_id,)
-            )
-            await db.commit()
-
-        await callback.answer("Предложение отклонено.")
-
-        seller_label = (
-            offer["seller_name"]
-            or (f"@{offer['seller_username']}" if offer["seller_username"] else "Владелец")
-        )
-
-        await bot.send_message(
-            offer["owner_id"],
-            f"{seller_label} отклонил Ваше предложение\n"
-            f"<b>{offer['amount']} {symbol}</b> за подарок {offer['nft_name']} (#{offer_id}).\n\n"
-            f"Telegram — <a href=\"{offer['nft_url']}\">{offer['nft_name']}</a>",
-            disable_web_page_preview=False
-        )
-
-    except TelegramAPIError as error:
-        logging.exception("Decline offer error")
-        await callback.answer(
-            f"Не удалось обработать предложение: {str(error)[:150]}",
-            show_alert=True
-        )
-
-
-# ---------------- TRANSFER HELP ----------------
-
-@dp.callback_query(F.data == "transfer_help")
-async def transfer_help(callback: CallbackQuery):
-    await callback.answer("Инструкция отправлена в чат.", show_alert=False)
-
-    await callback.message.answer(
-        "<b>Как передать подарок покупателю:</b>\n\n"
-        "1. Откройте свой профиль в Telegram и перейдите во вкладку <b>«Подарки»</b>.\n"
-        "2. Выберите нужный коллекционный подарок.\n"
-        "3. Нажмите кнопку <b>«Передать»</b> (если подарок ещё не улучшен, сначала нажмите «Улучшить»).\n"
-        "4. В поиске выберите покупателя или введите его <code>@username</code>.\n"
-        "5. Подтвердите передачу (может потребоваться оплата комиссии в Stars).\n\n"
-        "После отправки напишите покупателю в этот чат для завершения сделки."
-    )
-# ---------------- RUN ----------------
-
+# ==================== ЗАПУСК ====================
 async def main():
-    await init_db()
-
-    logging.info("TradeNftSellerBot started")
-
-    await dp.start_polling(
-        bot,
-        allowed_updates=dp.resolve_used_update_types()
-    )
-
+    await db_init()
+    bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode="HTML"))
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.include_router(router)
+    print("Бот запущен")
+    await dp.start_polling(bot)
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except (KeyboardInterrupt, SystemExit):
-        logging.info("Bot stopped")
+    asyncio.run(main())
