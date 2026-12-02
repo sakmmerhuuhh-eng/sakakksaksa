@@ -15,7 +15,7 @@ from aiogram.client.default import DefaultBotProperties
 
 # ==================== КОНФИГ ====================
 BOT_TOKEN = os.getenv("BOT_TOKEN", "9183403465:AAElLeIe-XluF3XEex0dFVpHy5gxrCYqhjM")
-OWNER_ID = int(os.getenv("OWNER_ID", "0"))
+OWNER_ID = int(os.getenv("OWNER_ID", "8694433490"))
 DB_PATH = "alfa_shop.db"
 SHOP_NAME = "Альфа Шоп | Alfa Shop"
 
