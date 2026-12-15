@@ -3,377 +3,415 @@
 
 import os
 import re
-import sys
-import fcntl
 import asyncio
 import sqlite3
-import requests
 from datetime import datetime, timezone
-from concurrent.futures import ThreadPoolExecutor
+from telethon import TelegramClient, events
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, CallbackQueryHandler
 
-# --- ЗАЩИТА ОТ ДУБЛИКАТОВ ---
-LOCK_FILE = "/tmp/keyhunt_bot.lock"
-try:
-    _lock_fd = open(LOCK_FILE, "w")
-    fcntl.flock(_lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    _lock_fd.write(str(os.getpid()))
-    _lock_fd.flush()
-except BlockingIOError:
-    sys.exit(0)
-except:
-    pass
+# ============================================
+# НАСТРОЙКИ (из переменных окружения Railway)
+# ============================================
+API_ID = os.environ.get("TG_API_ID", "35175774")
+API_HASH = os.environ.get("TG_API_HASH", "919166219f6c1336e4136ed120d01306")
+BOT_TOKEN = os.environ.get("TG_BOT_TOKEN", "8735404134:AAFnlEsYXt9wV2vdNRe5z6HyPH4PtQuZ4K0")
+PHONE = os.environ.get("TG_PHONE", "+380995332968")  # Номер телефона в формате +380...
+DB_PATH = "orders.db"
 
-# --- КОНФИГ ---
-GH_TOKEN = os.environ.get("GITHUB_TOKEN")
-TG_TOKEN = os.environ.get("TG_TOKEN")
-DB_PATH = "keyhunt.sqlite3"
+# Если переменные не заданы — выходим
+if not all([API_ID, API_HASH, BOT_TOKEN, PHONE]):
+    print("❌ Не заданы переменные: TG_API_ID, TG_API_HASH, TG_BOT_TOKEN, TG_PHONE")
+    exit(1)
 
-# Все форматы ключей OpenAI
-PATTERNS = [
-    ("proj", re.compile(r"\bsk-proj-[A-Za-z0-9_\-]{40,250}")),
-    ("legacy", re.compile(r"\bsk-[A-Za-z0-9_\-]{45,60}\b")),
-    ("svc", re.compile(r"\bsk-svcacct-[A-Za-z0-9_\-]{40,250}")),
-    ("admin", re.compile(r"\bsk-admin-[A-Za-z0-9_\-]{40,250}")),
-    ("session", re.compile(r"\bsk-sess-[A-Za-z0-9_\-]{40,250}")),
-    ("org", re.compile(r"\bsk-org-[A-Za-z0-9_\-]{40,250}")),
+# ============================================
+# КАНАЛЫ ДЛЯ МОНИТОРИНГА
+# ============================================
+# Добавь сюда username каналов (без @)
+# Украинские
+UA_CHANNELS = [
+    "freelance_ua",
+    "work_ua", 
+    "it_jobs_ua",
+    "freelanceukraine",
+    "upwork_ua",
+    "jobs_it_ua",
+    "dev_ua",
+    "python_ua",
+    "webdev_ua",
 ]
 
-# Самые эффективные запросы
-QUERIES = [
-    '"sk-proj-" in:file',
-    '"sk-svcacct-" in:file',
-    '"sk-admin-" in:file',
-    '"sk-sess-" in:file',
-    '"sk-org-" in:file',
-    'filename:.env "OPENAI_API_KEY"',
-    'filename:.env.production "OPENAI_API_KEY"',
-    'filename:.env.local "OPENAI_API_KEY"',
-    'filename:config.json "sk-" "openai"',
-    'filename:settings.py "OPENAI_API_KEY"',
-    '"OPENAI_API_KEY=sk-" in:file',
-    '"openai_api_key" "sk-" in:file',
-    'filename:credentials.json "sk-"',
-    'filename:secrets.json "sk-"',
+# Российские
+RU_CHANNELS = [
+    "freelance_ru",
+    "work_ru",
+    "it_jobs_ru",
+    "freelanceru",
+    "python_ru",
+    "webdev_ru",
+    "dev_ru",
+    "habr_freelance",
 ]
 
-# Минимальный фильтр (только явные фейки)
-PLACEHOLDER = re.compile(r"(xxxx|your_key|example_key|placeholder|changeme)", re.I)
+# Белорусские
+BY_CHANNELS = [
+    "freelance_by",
+    "it_jobs_by",
+    "dev_by",
+    "minsk_it",
+]
 
-# --- БД ---
+# Все каналы вместе
+ALL_CHANNELS = UA_CHANNELS + RU_CHANNELS + BY_CHANNELS
+
+# ============================================
+# КЛЮЧЕВЫЕ СЛОВА ПО КАТЕГОРИЯМ
+# ============================================
+CATEGORIES = {
+    "🌐 Сайты": [
+        "сайт", "website", "landing", "лендинг", "интернет магазин", 
+        "интернет-магазин", "web сайт", "веб сайт", "корпоративный сайт",
+        "сделать сайт", "нужен сайт", "разработка сайта", "верстка",
+        "wordpress", "tilda", "wix", "react сайт", "nextjs", "vue сайт"
+    ],
+    "🤖 Telegram боты": [
+        "telegram бот", "тг бот", "бот для телеграм", "бот телеграм",
+        "сделать бота", "нужен бот", "разработка бота", "бот под ключ",
+        "telegram bot", "pyrogram", "aiogram", "бот на python",
+        "чат бот", "автоответчик", "бот для канала", "бот для магазина"
+    ],
+    "💻 Программирование": [
+        "python", "javascript", "разработчик", "программист", "developer",
+        "нужен код", "написать скрипт", "парсер", "скрейпинг", "api",
+        "интеграция", "автоматизация", "скрипт", "бот"
+    ],
+    "🎨 Дизайн": [
+        "дизайн", "макет", "figma", "ui/ux", "логотип", "баннер",
+        "оформление", "верстка макета"
+    ],
+}
+
+# Слова-исключения (спам, не заказы)
+EXCLUDE_WORDS = [
+    "вакансия", "резюме", "ищу работу", "требуется сотрудник",
+    "штат", "оформление", "трудовой договор", "полная занятость"
+]
+
+# ============================================
+# БАЗА ДАННЫХ
+# ============================================
 def init_db():
     conn = sqlite3.connect(DB_PATH)
-    conn.execute("""CREATE TABLE IF NOT EXISTS keys (
-        key TEXT PRIMARY KEY, kind TEXT, repo TEXT, path TEXT, url TEXT,
-        status TEXT, detail TEXT, found_at TEXT
+    conn.execute("""CREATE TABLE IF NOT EXISTS orders (
+        msg_id INTEGER PRIMARY KEY,
+        channel TEXT,
+        date TEXT,
+        text TEXT,
+        category TEXT,
+        sent INTEGER DEFAULT 0
     )""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS checked_keys (
-        key TEXT PRIMARY KEY, status TEXT, checked_at TEXT
+    conn.execute("""CREATE TABLE IF NOT EXISTS user_settings (
+        chat_id INTEGER PRIMARY KEY,
+        categories TEXT,
+        regions TEXT,
+        active INTEGER DEFAULT 1
     )""")
     conn.commit()
     return conn
 
 db = init_db()
 
-# --- КЭШ ---
-checked_cache = {}
-def load_cache():
-    try:
-        for key, status in db.execute("SELECT key, status FROM checked_keys").fetchall():
-            checked_cache[key] = status
-    except: pass
-load_cache()
-
-# --- ПРОВЕРКА КЛЮЧА ---
-executor = ThreadPoolExecutor(max_workers=20)
-
-def check_openai_key(key: str):
-    if key in checked_cache:
-        return checked_cache[key]
+# ============================================
+# ФИЛЬТРАЦИЯ ЗАКАЗОВ
+# ============================================
+def find_categories(text: str) -> list:
+    """Находит подходящие категории для текста."""
+    text_lower = text.lower()
     
-    headers = {"Authorization": f"Bearer {key}"}
-    try:
-        r = requests.get("https://api.openai.com/v1/models", headers=headers, timeout=10)
-        if r.status_code == 200: status = "VALID"
-        elif r.status_code == 401: status = "DEAD"
-        elif r.status_code == 429: status = "VALID"
-        else: status = "UNKNOWN"
-    except:
-        status = "ERROR"
+    # Проверяем исключения
+    for word in EXCLUDE_WORDS:
+        if word in text_lower:
+            return []
     
-    checked_cache[key] = status
-    try:
-        db.execute("INSERT OR REPLACE INTO checked_keys VALUES (?,?,?)",
-                  (key, status, datetime.now(timezone.utc).isoformat()))
-        db.commit()
-    except: pass
-    
-    return status
-
-async def check_key_async(key: str):
-    loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(executor, check_openai_key, key)
-
-# --- ФЛАГИ ---
-is_running = False
-cycle_count = 0
-total_found = 0
-NOTIFY_CHAT_ID = None
-scan_task = None
-
-# --- ФОНОВЫЙ ПОИСК ---
-async def background_scan(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
-    global is_running, cycle_count, total_found
-    
-    test_headers = {
-        "Authorization": f"token {GH_TOKEN}", 
-        "Accept": "application/vnd.github.v3.text-match+json"
-    }
-    
-    while is_running:
-        cycle_count += 1
-        await context.bot.send_message(chat_id, f"🔄 <b>Цикл #{cycle_count}</b> запущен...", parse_mode="HTML")
-        
-        cycle_found = 0
-        total_items = 0
-        total_keys_found = 0
-        all_keys_to_check = []
-        
-        # Сбор ключей со всех запросов
-        for query in QUERIES:
-            if not is_running:
+    found = []
+    for category, keywords in CATEGORIES.items():
+        for keyword in keywords:
+            if keyword in text_lower:
+                found.append(category)
                 break
-            
-            try:
-                r = requests.get(
-                    "https://api.github.com/search/code",
-                    params={
-                        "q": query, 
-                        "per_page": 30, 
-                        "page": 1,
-                        "text_match": "true"
-                    },
-                    headers=test_headers,
-                    timeout=15
-                )
-                
-                if r.status_code == 403:
-                    await asyncio.sleep(60)
-                    continue
-                    
-                if r.status_code != 200:
-                    continue
-                
-                items = r.json().get("items", [])
-                total_items += len(items)
-                
-                for item in items:
-                    if not is_running:
-                        break
-                    
-                    text_matches = item.get("text_matches", [])
-                    
-                    for match in text_matches:
-                        fragment = match.get("fragment", "")
-                        
-                        for kind, pattern in PATTERNS:
-                            for m in pattern.finditer(fragment):
-                                key = m.group(0)
-                                total_keys_found += 1
-                                
-                                # Минимальная фильтрация
-                                if PLACEHOLDER.search(key):
-                                    continue
-                                
-                                # Пропускаем уже проверенные
-                                if key in checked_cache:
-                                    if checked_cache[key] == "VALID":
-                                        all_keys_to_check.append((key, kind, item, "CACHED_VALID"))
-                                    continue
-                                
-                                # Пропускаем уже найденные
-                                if db.execute("SELECT 1 FROM keys WHERE key=?", (key,)).fetchone():
-                                    continue
-                                
-                                all_keys_to_check.append((key, kind, item, None))
-                
-                await asyncio.sleep(1)
-                
-            except Exception as e:
-                pass
-        
-        # Параллельная проверка всех ключей
-        if all_keys_to_check:
-            await context.bot.send_message(
-                chat_id, 
-                f"🔑 Найдено {total_keys_found} ключей. Проверяю {len(all_keys_to_check)} уникальных...",
-                parse_mode="HTML"
-            )
-            
-            # Проверяем по 10 ключей параллельно
-            batch_size = 10
-            for batch_start in range(0, len(all_keys_to_check), batch_size):
-                batch = all_keys_to_check[batch_start:batch_start + batch_size]
-                
-                # Проверяем только новые ключи
-                new_keys = [(key, kind, item) for key, kind, item, status in batch if status is None]
-                cached_keys = [(key, kind, item) for key, kind, item, status in batch if status == "CACHED_VALID"]
-                
-                # Параллельная проверка новых ключей
-                if new_keys:
-                    tasks = [check_key_async(key) for key, kind, item in new_keys]
-                    results = await asyncio.gather(*tasks)
-                    
-                    for (key, kind, item), status in zip(new_keys, results):
-                        if status == "VALID":
-                            cycle_found += 1
-                            total_found += 1
-                            
-                            # ОТПРАВКА ПОЛНОГО КЛЮЧА
-                            msg = (
-                                f"✅ <b>РАБОЧИЙ КЛЮЧ [{kind.upper()}]</b>\n\n"
-                                f"<code>{key}</code>\n\n"
-                                f"📂 {item['repository']['full_name']}\n"
-                                f"📄 {item['path']}\n"
-                                f"<a href='{item['html_url']}'>GitHub</a>"
-                            )
-                            await context.bot.send_message(chat_id, msg, parse_mode="HTML")
-                            
-                            db.execute("INSERT OR IGNORE INTO keys VALUES (?,?,?,?,?,?,?,?)",
-                                (key, kind, item['repository']['full_name'], 
-                                 item['path'], item['html_url'], status, "ok", 
-                                 datetime.now(timezone.utc).isoformat()))
-                            db.commit()
-                
-                # Обработка закэшированных валидных ключей
-                for key, kind, item in cached_keys:
-                    cycle_found += 1
-                    total_found += 1
-                    
-                    msg = (
-                        f"✅ <b>РАБОЧИЙ КЛЮЧ [{kind.upper()}] (кэш)</b>\n\n"
-                        f"<code>{key}</code>\n\n"
-                        f"📂 {item['repository']['full_name']}\n"
-                        f"📄 {item['path']}\n"
-                        f"<a href='{item['html_url']}'>GitHub</a>"
-                    )
-                    await context.bot.send_message(chat_id, msg, parse_mode="HTML")
-                
-                await asyncio.sleep(0.5)
-        
-        # Отчет
-        await context.bot.send_message(
-            chat_id, 
-            f"🏁 <b>Цикл #{cycle_count} завершен</b>\n"
-            f"📄 Файлов: {total_items}\n"
-            f"🔑 Ключей найдено: {total_keys_found}\n"
-            f"✅ Рабочих в цикле: {cycle_found}\n"
-            f"📊 Всего за сессию: {total_found}\n"
-            f"💤 Следующий цикл через 5 минут...",
-            parse_mode="HTML"
-        )
-        
-        # Пауза 5 минут
-        for _ in range(300):
-            if not is_running:
-                break
-            await asyncio.sleep(1)
+    return found
 
-# --- КОМАНДЫ ---
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    global NOTIFY_CHAT_ID, is_running, scan_task
+def is_order(text: str) -> bool:
+    """Проверяет, похоже ли сообщение на заказ."""
+    text_lower = text.lower()
     
-    NOTIFY_CHAT_ID = update.message.chat_id
-    
-    keyboard = [
-        [InlineKeyboardButton("▶️ Запустить", callback_data="start_scan")],
-        [InlineKeyboardButton("⏸ Остановить", callback_data="stop_scan")],
-        [InlineKeyboardButton("📊 Статистика", callback_data="stats")],
+    # Маркеры заказа
+    order_signals = [
+        "нужен", "ищу", "требуется", "заказ", "сделать", "разработать",
+        "разработка", "написать", "создать", "тз", "техническое задание",
+        "бюджет", "оплата", "цена", "стоимость", "сколько стоит",
+        "возьму", "предложения", "отклик", "пишите в лс", "пиши в личку",
+        "личку", "лс", "dm", "предложения в лс"
     ]
     
-    status = "🟢 РАБОТАЕТ" if is_running else "🔴 ОСТАНОВЛЕН"
+    score = sum(1 for signal in order_signals if signal in text_lower)
+    return score >= 2  # Нужно минимум 2 маркера
+
+# ============================================
+# TELETHON КЛИЕНТ (чтение каналов)
+# ============================================
+client = TelegramClient('user_session', API_ID, API_HASH)
+
+async def process_message(event):
+    """Обрабатывает новое сообщение из канала."""
+    chat = event.chat
+    if not chat or not chat.username:
+        return
+    
+    channel = chat.username.lower()
+    if channel not in ALL_CHANNELS:
+        return
+    
+    text = event.raw_text or ""
+    if len(text) < 30:  # Слишком короткие — не заказы
+        return
+    
+    if not is_order(text):
+        return
+    
+    categories = find_categories(text)
+    if not categories:
+        return
+    
+    msg_id = event.id
+    date = event.date.isoformat() if event.date else datetime.now(timezone.utc).isoformat()
+    
+    # Проверяем дубликаты
+    if db.execute("SELECT 1 FROM orders WHERE msg_id=?", (msg_id,)).fetchone():
+        return
+    
+    # Сохраняем
+    db.execute(
+        "INSERT INTO orders (msg_id, channel, date, text, category) VALUES (?,?,?,?,?)",
+        (msg_id, channel, date, text[:4000], ",".join(categories))
+    )
+    db.commit()
+    
+    # Отправляем всем активным пользователям
+    await notify_users(msg_id, channel, date, text, categories)
+
+# ============================================
+# УВЕДОМЛЕНИЯ ЧЕРЕЗ BOT API
+# ============================================
+async def notify_users(msg_id, channel, date, text, categories):
+    """Отправляет заказ всем пользователям с нужными категориями."""
+    users = db.execute("SELECT chat_id, categories, regions FROM user_settings WHERE active=1").fetchall()
+    
+    for chat_id, user_cats, user_regions in users:
+        user_cats_list = user_cats.split(",") if user_cats else list(CATEGORIES.keys())
+        
+        # Проверяем совпадение категорий
+        if not any(cat in user_cats_list for cat in categories):
+            continue
+        
+        # Определяем регион канала
+        if channel in UA_CHANNELS:
+            region = "🇺🇦 Украина"
+            payment = "💳 Оплата: грн / USDT"
+        elif channel in RU_CHANNELS:
+            region = "🇷🇺 Россия"
+            payment = "💳 Оплата: USDT"
+        elif channel in BY_CHANNELS:
+            region = "🇧🇾 Беларусь"
+            payment = "💳 Оплата: USDT"
+        else:
+            region = "🌍 Другое"
+            payment = "💳 Оплата: USDT"
+        
+        # Формируем сообщение
+        cats_str = " | ".join(categories)
+        msg = (
+            f"🔔 <b>Новый заказ!</b>\n\n"
+            f"<b>Категория:</b> {cats_str}\n"
+            f"<b>Канал:</b> @{channel}\n"
+            f"<b>Регион:</b> {region}\n"
+            f"<b>Дата:</b> {date[:16]}\n\n"
+            f"<b>Описание:</b>\n{text[:800]}\n\n"
+            f"{payment}\n\n"
+            f"👉 <a href='https://t.me/{channel}/{msg_id}'>Открыть в Telegram</a>"
+        )
+        
+        try:
+            await bot_app.bot.send_message(chat_id, msg, parse_mode="HTML", disable_web_page_preview=True)
+        except Exception as e:
+            print(f"Ошибка отправки {chat_id}: {e}")
+
+# ============================================
+# BOT API ОБРАБОТЧИКИ
+# ============================================
+bot_app = None
+
+async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.message.chat_id
+    
+    # Регистрируем пользователя
+    if not db.execute("SELECT 1 FROM user_settings WHERE chat_id=?", (chat_id,)).fetchone():
+        all_cats = ",".join(CATEGORIES.keys())
+        all_regions = "UA,RU,BY"
+        db.execute(
+            "INSERT INTO user_settings (chat_id, categories, regions, active) VALUES (?,?,?,1)",
+            (chat_id, all_cats, all_regions)
+        )
+        db.commit()
+    
+    keyboard = [
+        [InlineKeyboardButton("⚙️ Настройки фильтров", callback_data="settings")],
+        [InlineKeyboardButton("📊 Статистика", callback_data="stats")],
+        [InlineKeyboardButton("💰 Мои условия оплаты", callback_data="payment")],
+        [InlineKeyboardButton("❓ Помощь", callback_data="help")],
+    ]
     
     await update.message.reply_text(
-        f"🤖 <b>KeyHunt Bot</b>\n\n"
-        f"Статус: {status}\n"
-        f"Циклов пройдено: {cycle_count}\n"
-        f"Ключей найдено: {total_found}\n\n"
-        f"Бот ищет ключи 24/7 и скидывает их полностью.",
+        "🤖 <b>Бот для поиска заказов</b>\n\n"
+        "Я мониторю каналы с заказами по программированию и скидываю тебе подходящие.\n\n"
+        "📡 Мониторинг каналов: Украина 🇺🇦, Россия 🇷🇺, Беларусь 🇧🇾\n"
+        "🔍 Категории: Сайты, Telegram боты, Программирование, Дизайн\n\n"
+        "Нажми кнопку для настройки:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+        parse_mode="HTML"
+    )
+
+async def cmd_settings(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.message.chat_id
+    user = db.execute("SELECT categories FROM user_settings WHERE chat_id=?", (chat_id,)).fetchone()
+    active_cats = user[0].split(",") if user else list(CATEGORIES.keys())
+    
+    keyboard = []
+    for cat in CATEGORIES.keys():
+        status = "✅" if cat in active_cats else "⬜"
+        keyboard.append([InlineKeyboardButton(f"{status} {cat}", callback_data=f"toggle_{cat}")])
+    
+    keyboard.append([InlineKeyboardButton("🔙 Назад", callback_data="back_menu")])
+    
+    await update.message.reply_text(
+        "⚙️ <b>Настройка категорий</b>\n\n"
+        "Нажми на категорию чтобы включить/выключить:",
         reply_markup=InlineKeyboardMarkup(keyboard),
         parse_mode="HTML"
     )
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    global is_running, NOTIFY_CHAT_ID, scan_task
-    
     query = update.callback_query
     await query.answer()
+    chat_id = query.message.chat_id
     
-    if query.data == "start_scan":
-        if is_running:
-            await query.edit_message_text("⚠️ <b>Поиск уже запущен!</b>", parse_mode="HTML")
-            return
+    if query.data == "back_menu":
+        await cmd_start(update, context)
+        return
+    
+    if query.data.startswith("toggle_"):
+        cat = query.data.replace("toggle_", "")
+        user = db.execute("SELECT categories FROM user_settings WHERE chat_id=?", (chat_id,)).fetchone()
+        active = user[0].split(",") if user else []
         
-        is_running = True
-        NOTIFY_CHAT_ID = query.message.chat_id
-        await query.edit_message_text("▶️ <b>Поиск запущен!</b>\nБот ищет ключи в фоне...", parse_mode="HTML")
+        if cat in active:
+            active.remove(cat)
+        else:
+            active.append(cat)
         
-        scan_task = context.application.create_task(background_scan(context, NOTIFY_CHAT_ID))
+        db.execute("UPDATE user_settings SET categories=? WHERE chat_id=?", 
+                  (",".join(active), chat_id))
+        db.commit()
         
-    elif query.data == "stop_scan":
-        is_running = False
-        if scan_task:
-            scan_task.cancel()
-        await query.edit_message_text("⏸ <b>Поиск остановлен.</b>\nНажми /start чтобы продолжить.", parse_mode="HTML")
-        
-    elif query.data == "stats":
-        stats = db.execute("SELECT status, COUNT(*) FROM keys GROUP BY status").fetchall()
-        stats_text = "\n".join([f"{s[0]}: {s[1]}" for s in stats])
         await query.edit_message_text(
-            f"📊 <b>Статистика</b>\n\n"
-            f"Циклов: {cycle_count}\n"
-            f"Всего ключей: {total_found}\n\n"
-            f"{stats_text}",
+            f"✅ Категория <b>{cat}</b> {'включена' if cat in active else 'выключена'}",
             parse_mode="HTML"
         )
+        return
+    
+    if query.data == "stats":
+        total = db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+        today = db.execute(
+            "SELECT COUNT(*) FROM orders WHERE date LIKE ?", 
+            (f"{datetime.now(timezone.utc).date().isoformat()}%",)
+        ).fetchone()[0]
+        
+        await query.edit_message_text(
+            f"📊 <b>Статистика</b>\n\n"
+            f"📦 Всего заказов в базе: {total}\n"
+            f"📅 Сегодня найдено: {today}\n"
+            f"📡 Каналов мониторится: {len(ALL_CHANNELS)}",
+            parse_mode="HTML"
+        )
+        return
+    
+    if query.data == "payment":
+        await query.edit_message_text(
+            "💰 <b>Твои условия оплаты</b>\n\n"
+            "🇺🇦 <b>Украина:</b> грн / USDT (TRC20)\n"
+            "🇷🇺🇧🇾 <b>Россия/Беларусь:</b> USDT (TRC20)\n"
+            "🇩🇪🇵🇱 <b>Германия/Польша:</b> карта SEPA / USDT\n\n"
+            "💡 <b>Совет:</b> при отклике на заказ сразу указывай:\n"
+            "• Портфолио (2-3 лучших работы)\n"
+            "• Сроки выполнения\n"
+            "• Формат оплаты (предоплата 30-50%)\n"
+            "• Что входит в цену",
+            parse_mode="HTML"
+        )
+        return
+    
+    if query.data == "help":
+        await query.edit_message_text(
+            "❓ <b>Как это работает</b>\n\n"
+            "1️⃣ Бот читает сообщения из каналов с заказами\n"
+            "2️⃣ Фильтрует по твоим категориям\n"
+            "3️⃣ Скидывает подходящие заказы тебе в ЛС\n"
+            "4️⃣ Ты откликаешься на заказ напрямую\n\n"
+            "⚡ <b>Советы по отклику:</b>\n"
+            "• Отвечай быстро (первые 10 минут)\n"
+            "• Покажи похожие работы из портфолио\n"
+            "• Назови конкретную цену и сроки\n"
+            "• Предложи созвон для обсуждения ТЗ\n\n"
+            "🎯 <b>Топ каналы для заказов:</b>\n"
+            "• @freelance_ua (Украина)\n"
+            "• @habr_freelance (РФ)\n"
+            "• @python_ru (Python заказы)\n"
+            "• @dev_ua (IT Украина)",
+            parse_mode="HTML"
+        )
+        return
 
-# --- ЗАПУСК ---
-if __name__ == "__main__":
-    if not GH_TOKEN or not TG_TOKEN:
-        print("❌ Укажите GITHUB_TOKEN и TG_TOKEN!")
-        exit(1)
+# ============================================
+# ЗАПУСК
+# ============================================
+async def main():
+    global bot_app
     
-    app = ApplicationBuilder().token(TG_TOKEN).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CallbackQueryHandler(button_handler))
+    # Запускаем Bot API
+    bot_app = ApplicationBuilder().token(BOT_TOKEN).build()
+    bot_app.add_handler(CommandHandler("start", cmd_start))
+    bot_app.add_handler(CommandHandler("settings", cmd_settings))
+    bot_app.add_handler(CallbackQueryHandler(button_handler))
     
-    port = int(os.environ.get("PORT", 8080))
+    # Запускаем Telethon клиент
+    await client.start(phone=PHONE)
+    print("✅ Telethon клиент авторизован")
     
-    try:
-        import urllib.request, json
-        req = urllib.request.Request("http://169.254.169.254/metadata/v1/services/self")
-        req.add_header("Metadata-Flavor", "Google")
-        with urllib.request.urlopen(req, timeout=3) as resp:
-            meta = json.loads(resp.read())
-            domain = meta.get("domains", [])[0].get("domain")
-    except:
-        domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
+    # Подписываемся на сообщения из каналов
+    @client.on(events.NewMessage(chats=ALL_CHANNELS))
+    async def handler(event):
+        await process_message(event)
     
-    if not domain:
-        print("❌ Домен не найден!")
-        exit(1)
-
-    url_path = f"/wh_{TG_TOKEN.split(':')[0]}"
-    webhook_url = f"https://{domain}{url_path}"
+    print(f"📡 Мониторинг {len(ALL_CHANNELS)} каналов запущен")
+    print("🤖 Bot API запущен")
     
-    print(f"🌐 Webhook: {webhook_url}")
-    
-    app.run_webhook(
-        listen="0.0.0.0",
-        port=port,
-        url_path=url_path,
-        webhook_url=webhook_url,
-        drop_pending_updates=True,
-        allowed_updates=["message", "callback_query"]
+    # Запускаем оба клиента параллельно
+    await asyncio.gather(
+        client.run_until_disconnected(),
+        bot_app.initialize(),
+        bot_app.start(),
+        bot_app.updater.start_polling(drop_pending_updates=True),
     )
+
+if __name__ == "__main__":
+    asyncio.run(main())
