@@ -492,7 +492,8 @@ def main() -> None:
     load_env()
     
     # Получаем токен GitHub
-    gh_token = args.gh_token or os.environ.get("GITHUB_TOKEN")
+    # Эта строка читает переменную из среды хоста (Railway/VPS)
+gh_token = args.gh_token or os.environ.get("GITHUB_TOKEN")
         # ... после gh_token = args.gh_token or os.environ.get("GITHUB_TOKEN") ...
     
     if not gh_token:
