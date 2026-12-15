@@ -72,9 +72,8 @@ def check_openai_key(key: str):
         return "ERROR", str(e)
 
 # --- ЛОГИКА ПОИСКА ---
-async def run_scan(context: ContextTypes.DEFAULT_TYPE):
-    chat_id = context.job.chat_id
-    
+# --- ЛОГИКА ПОИСКА ---
+async def run_scan(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
     test_headers = {"Authorization": f"token {GH_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     r = requests.get("https://api.github.com/user", headers=test_headers, timeout=5)
     
@@ -145,6 +144,21 @@ async def run_scan(context: ContextTypes.DEFAULT_TYPE):
                 break
                 
     await context.bot.send_message(chat_id, "🏁 Поиск завершен.")
+
+# --- ОБРАБОТЧИКИ ---
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [[InlineKeyboardButton("🔍 Запустить поиск", callback_data="scan")]]
+    await update.message.reply_text("🤖 <b>KeyHunt Bot</b>\nНажми кнопку:", 
+                                   reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    
+    if query.data == "scan":
+        # Получаем chat_id из callback_query и передаем в функцию
+        chat_id = query.message.chat_id
+        context.application.create_task(run_scan(context, chat_id))
 
 # --- ОБРАБОТЧИКИ ---
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
