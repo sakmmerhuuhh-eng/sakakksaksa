@@ -493,8 +493,41 @@ def main() -> None:
     
     # Получаем токен GitHub
     gh_token = args.gh_token or os.environ.get("GITHUB_TOKEN")
+        # ... после gh_token = args.gh_token or os.environ.get("GITHUB_TOKEN") ...
+    
     if not gh_token:
-        log("ERROR: укажите --gh-token или GITHUB_TOKEN в .env")
+        log("❌ ОШИБКА: GITHUB_TOKEN пуст! Проверьте переменную на хостинге.")
+        sys.exit(1)
+
+    log(f"🔍 Проверка токена (длина: {len(gh_token)})...")
+    
+    # Проверяем, не попал ли туда мусор
+    if not gh_token.startswith("ghp_"):
+        log(f"❌ ОШИБКА: Токен не начинается с 'ghp_'. Начало: '{gh_token[:10]}'")
+        log("💡 Возможно, скопировался лишний текст или пробел.")
+        sys.exit(1)
+
+    test_headers = {
+        "Authorization": f"token {gh_token}",  # Попробуем формат 'token' вместо 'Bearer'
+        "Accept": "application/vnd.github.v3+json"
+    }
+    
+    try:
+        r = requests.get("https://api.github.com/user", headers=test_headers, timeout=5)
+        log(f"GitHub ответ: {r.status_code}")
+        
+        if r.status_code == 200:
+            log(f"✅ УСПЕХ! Пользователь: {r.json()['login']}")
+        elif r.status_code == 401:
+            log("❌ ТОКЕН НЕВЕРНЫЙ (401)")
+            log("1. Токен удален/отозван на GitHub?")
+            log("2. Неправильно скопирован (лишние символы)?")
+            log("3. Не выбран scope 'repo' при создании?")
+            sys.exit(1)
+        else:
+            log(f"⚠️ Странный ответ: {r.text[:200]}")
+    except Exception as e:
+        log(f"❌ Ошибка сети при проверке: {e}")
         sys.exit(1)
     
     # Инициализируем Telegram notifier если указаны данные
