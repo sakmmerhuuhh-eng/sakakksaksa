@@ -156,10 +156,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     
     if query.data == "scan":
-        # Получаем chat_id из callback_query и передаем в функцию
         chat_id = query.message.chat_id
         context.application.create_task(run_scan(context, chat_id))
-
 # --- ОБРАБОТЧИКИ ---
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [[InlineKeyboardButton("🔍 Запустить поиск", callback_data="scan")]]
