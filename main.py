@@ -160,6 +160,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # --- ЗАПУСК ---
 # --- ПРОСТОЙ ЗАПУСК (POLLING) ---
+# --- АВТОМАТИЧЕСКИЙ WEBHOOK ДЛЯ RAILWAY ---
+# --- АВТОМАТИЧЕСКИЙ WEBHOOK ДЛЯ RAILWAY ---
 if __name__ == "__main__":
     if not GH_TOKEN or not TG_TOKEN:
         print("❌ Укажите GITHUB_TOKEN и TG_TOKEN!")
@@ -169,8 +171,36 @@ if __name__ == "__main__":
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(button_handler))
     
-    print("🚀 Запуск KeyHunt Bot...")
+    port = int(os.environ.get("PORT", 8000))
     
-    # drop_pending_updates=True - ГЛАВНОЕ ЛЕКАРСТВО ОТ CONFLICT
-    # Он говорит Telegram: "забудь старые обновления, начинай с чистого листа"
-    app.run_polling(drop_pending_updates=True)
+    # АВТОМАТИЧЕСКИ ПОЛУЧАЕМ ДОМЕН RAILWAY ЧЕРЕЗ ВНУТРЕННИЙ API
+    try:
+        import urllib.request, json
+        req = urllib.request.Request("http://169.254.169.254/metadata/v1/services/self")
+        req.add_header("Metadata-Flavor", "Google")
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            meta = json.loads(resp.read())
+            domain = meta.get("domains", [])[0].get("domain")
+    except Exception:
+        # Fallback если метаданные недоступны (локальный запуск)
+        domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
+    
+    if not domain:
+        print("❌ Не удалось определить домен. Запускаю Polling как fallback...")
+        app.run_polling(drop_pending_updates=True)
+    else:
+        url_path = f"/wh_{TG_TOKEN.split(':')[0]}"
+        webhook_url = f"https://{domain}{url_path}"
+        
+        print(f"🌐 Webhook активирован: {webhook_url}")
+        print(f"   Порт: {port} | Путь: {url_path}")
+        
+        # Webhook НЕ ИМЕЕТ ПРОБЛЕМ С CONFLICT НА RAILWAY
+        app.run_webhook(
+            listen="0.0.0.0",
+            port=port,
+            url_path=url_path,
+            webhook_url=webhook_url,
+            drop_pending_updates=True,
+            allowed_updates=["message", "callback_query"]
+        )
