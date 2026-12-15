@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, CallbackQueryHandler
 
-# --- ЗАЩИТА ОТ ДУБЛИКАТОВ (ОБЯЗАТЕЛЬНО ДЛЯ RAILWAY) ---
+# --- ЗАЩИТА ОТ ДУБЛИКАТОВ ---
 LOCK_FILE = "/tmp/keyhunt_bot.lock"
 try:
     _lock_fd = open(LOCK_FILE, "w")
@@ -20,10 +20,10 @@ try:
     _lock_fd.write(str(os.getpid()))
     _lock_fd.flush()
 except BlockingIOError:
-    print("❌ Бот уже запущен в другом процессе! Выход...")
-    sys.exit(0) # Выходим тихо, чтобы не спамить логами
+    print("❌ Бот уже запущен! Выход...")
+    sys.exit(0)
 except Exception as e:
-    print(f"⚠️ Ошибка создания лока: {e}")
+    print(f"⚠️ Ошибка лока: {e}")
 
 # --- КОНФИГУРАЦИЯ ---
 GH_TOKEN = os.environ.get("GITHUB_TOKEN")
@@ -59,34 +59,27 @@ def init_db():
 
 db = init_db()
 
-# --- ПРОВЕРКА КЛЮЧА OPENAI ---
+# --- ПРОВЕРКА КЛЮЧА ---
 def check_openai_key(key: str):
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     try:
         r = requests.get("https://api.openai.com/v1/models", headers=headers, timeout=10)
-        if r.status_code == 200: return "VALID", "Рабочий ключ"
-        elif r.status_code == 401: return "DEAD", "Неверный или отозван"
+        if r.status_code == 200: return "VALID", "Рабочий"
+        elif r.status_code == 401: return "DEAD", "Неверный"
         elif r.status_code == 429: return "VALID", "Рабочий (лимит)"
         else: return "UNKNOWN", f"HTTP {r.status_code}"
     except Exception as e:
         return "ERROR", str(e)
 
-# --- ЛОГИКА ПОИСКА ---
-# --- ЛОГИКА ПОИСКА ---
+# --- ПОИСК ---
 async def run_scan(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
     test_headers = {"Authorization": f"token {GH_TOKEN}", "Accept": "application/vnd.github.v3+json"}
-    r = requests.get("https://api.github.com/user", headers=test_headers, timeout=5)
     
-    if r.status_code != 200:
-        await context.bot.send_message(chat_id, f"❌ Ошибка GitHub токена ({r.status_code})")
-        return
-        
-    user = r.json().get('login')
-    await context.bot.send_message(chat_id, f"✅ Токен принят ({user}). Ищу OpenAI ключи...")
-
+    await context.bot.send_message(chat_id, "🔍 Запускаю поиск OpenAI ключей...")
+    
     for query in QUERIES:
         page = 1
-        while page <= 3: 
+        while page <= 3:
             try:
                 r = requests.get(
                     "https://api.github.com/search/code",
@@ -102,21 +95,25 @@ async def run_scan(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
                     time.sleep(wait)
                     continue
                     
-                if r.status_code != 200: break
+                if r.status_code != 200:
+                    break
                     
                 items = r.json().get("items", [])
-                if not items: break
+                if not items:
+                    break
                     
                 for item in items:
                     raw_url = item["html_url"].replace("github.com", "raw.githubusercontent.com").replace("/blob/", "/")
                     try:
                         code = requests.get(raw_url, timeout=10).text
-                    except: continue
+                    except:
+                        continue
                         
                     for kind, pattern in PATTERNS:
                         for match in pattern.finditer(code):
                             key = match.group(0)
-                            if PLACEHOLDER.search(key): continue
+                            if PLACEHOLDER.search(key):
+                                continue
                                 
                             status, detail = check_openai_key(key)
                             
@@ -148,8 +145,11 @@ async def run_scan(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
 # --- ОБРАБОТЧИКИ ---
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = [[InlineKeyboardButton("🔍 Запустить поиск", callback_data="scan")]]
-    await update.message.reply_text("🤖 <b>KeyHunt Bot</b>\nНажми кнопку:", 
-                                   reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
+    await update.message.reply_text(
+        "🤖 <b>KeyHunt Bot</b>\nНажми кнопку для поиска рабочих OpenAI ключей:", 
+        reply_markup=InlineKeyboardMarkup(keyboard), 
+        parse_mode="HTML"
+    )
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -158,22 +158,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if query.data == "scan":
         chat_id = query.message.chat_id
         context.application.create_task(run_scan(context, chat_id))
-# --- ОБРАБОТЧИКИ ---
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [[InlineKeyboardButton("🔍 Запустить поиск", callback_data="scan")]]
-    await update.message.reply_text("🤖 <b>KeyHunt Bot</b>\nНажми кнопку:", 
-                                   reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
-
-async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-    if query.data == "scan":
-        context.application.create_task(run_scan(context))
 
 # --- ЗАПУСК ---
-# --- ПРОСТОЙ ЗАПУСК (POLLING) ---
-# --- АВТОМАТИЧЕСКИЙ WEBHOOK ДЛЯ RAILWAY ---
-# --- АВТОМАТИЧЕСКИЙ WEBHOOK ДЛЯ RAILWAY ---
 if __name__ == "__main__":
     if not GH_TOKEN or not TG_TOKEN:
         print("❌ Укажите GITHUB_TOKEN и TG_TOKEN!")
@@ -183,9 +169,8 @@ if __name__ == "__main__":
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(button_handler))
     
-    port = int(os.environ.get("PORT", 8000))
+    port = int(os.environ.get("PORT", 8080))
     
-    # АВТОМАТИЧЕСКИ ПОЛУЧАЕМ ДОМЕН RAILWAY ЧЕРЕЗ ВНУТРЕННИЙ API
     try:
         import urllib.request, json
         req = urllib.request.Request("http://169.254.169.254/metadata/v1/services/self")
@@ -194,25 +179,23 @@ if __name__ == "__main__":
             meta = json.loads(resp.read())
             domain = meta.get("domains", [])[0].get("domain")
     except Exception:
-        # Fallback если метаданные недоступны (локальный запуск)
         domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN")
     
     if not domain:
-        print("❌ Не удалось определить домен. Запускаю Polling как fallback...")
-        app.run_polling(drop_pending_updates=True)
-    else:
-        url_path = f"/wh_{TG_TOKEN.split(':')[0]}"
-        webhook_url = f"https://{domain}{url_path}"
-        
-        print(f"🌐 Webhook активирован: {webhook_url}")
-        print(f"   Порт: {port} | Путь: {url_path}")
-        
-        # Webhook НЕ ИМЕЕТ ПРОБЛЕМ С CONFLICT НА RAILWAY
-        app.run_webhook(
-            listen="0.0.0.0",
-            port=port,
-            url_path=url_path,
-            webhook_url=webhook_url,
-            drop_pending_updates=True,
-            allowed_updates=["message", "callback_query"]
-        )
+        print("❌ Домен не найден!")
+        exit(1)
+
+    url_path = f"/wh_{TG_TOKEN.split(':')[0]}"
+    webhook_url = f"https://{domain}{url_path}"
+    
+    print(f"🌐 Webhook: {webhook_url}")
+    print(f"   Порт: {port} | Путь: {url_path}")
+    
+    app.run_webhook(
+        listen="0.0.0.0",
+        port=port,
+        url_path=url_path,
+        webhook_url=webhook_url,
+        drop_pending_updates=True,
+        allowed_updates=["message", "callback_query"]
+    )
