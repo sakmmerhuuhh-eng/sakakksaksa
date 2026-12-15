@@ -29,7 +29,6 @@ except:
 GH_TOKEN = os.environ.get("GITHUB_TOKEN")
 TG_TOKEN = os.environ.get("TG_TOKEN")
 DB_PATH = "keyhunt.sqlite3"
-NOTIFY_CHAT_ID = None  # Твой chat_id для уведомлений
 
 PATTERNS = [
     ("proj", re.compile(r"\bsk-proj-[A-Za-z0-9_\-]{40,250}")),
@@ -103,20 +102,18 @@ def check_openai_key(key: str):
 is_running = False
 cycle_count = 0
 total_found = 0
+NOTIFY_CHAT_ID = None
+scan_task = None
 
 # --- ФОНОВЫЙ ПОИСК ---
-async def background_scan(app):
-    global is_running, cycle_count, total_found, NOTIFY_CHAT_ID
+async def background_scan(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
+    global is_running, cycle_count, total_found
     
     test_headers = {"Authorization": f"token {GH_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     
-    while True:
-        if not is_running or not NOTIFY_CHAT_ID:
-            await asyncio.sleep(10)
-            continue
-        
+    while is_running:
         cycle_count += 1
-        await app.bot.send_message(NOTIFY_CHAT_ID, f"🔄 <b>Цикл #{cycle_count}</b> запущен...", parse_mode="HTML")
+        await context.bot.send_message(chat_id, f"🔄 <b>Цикл #{cycle_count}</b> запущен...", parse_mode="HTML")
         
         cycle_found = 0
         
@@ -156,7 +153,6 @@ async def background_scan(app):
                                 if PLACEHOLDER.search(key):
                                     continue
                                 
-                                # Проверяем не был ли уже найден
                                 if db.execute("SELECT 1 FROM keys WHERE key=?", (key,)).fetchone():
                                     continue
                                 
@@ -173,7 +169,7 @@ async def background_scan(app):
                                         f"📄 {item['path']}\n"
                                         f"<a href='{item['html_url']}'>GitHub</a>"
                                     )
-                                    await app.bot.send_message(NOTIFY_CHAT_ID, msg, parse_mode="HTML")
+                                    await context.bot.send_message(chat_id, msg, parse_mode="HTML")
                                     
                                     db.execute("INSERT OR IGNORE INTO keys VALUES (?,?,?,?,?,?,?,?)",
                                         (key, kind, item['repository']['full_name'], 
@@ -186,8 +182,8 @@ async def background_scan(app):
             except Exception as e:
                 pass
         
-        await app.bot.send_message(
-            NOTIFY_CHAT_ID, 
+        await context.bot.send_message(
+            chat_id, 
             f"🏁 <b>Цикл #{cycle_count} завершен</b>\n"
             f"🔑 Найдено в цикле: {cycle_found}\n"
             f"📊 Всего за сессию: {total_found}\n"
@@ -195,7 +191,6 @@ async def background_scan(app):
             parse_mode="HTML"
         )
         
-        # Пауза между циклами 5 минут
         for _ in range(300):
             if not is_running:
                 break
@@ -203,7 +198,7 @@ async def background_scan(app):
 
 # --- КОМАНДЫ ---
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    global NOTIFY_CHAT_ID, is_running
+    global NOTIFY_CHAT_ID, is_running, scan_task
     
     NOTIFY_CHAT_ID = update.message.chat_id
     
@@ -226,18 +221,27 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    global is_running, NOTIFY_CHAT_ID
+    global is_running, NOTIFY_CHAT_ID, scan_task
     
     query = update.callback_query
     await query.answer()
     
     if query.data == "start_scan":
+        if is_running:
+            await query.edit_message_text("⚠️ <b>Поиск уже запущен!</b>", parse_mode="HTML")
+            return
+        
         is_running = True
         NOTIFY_CHAT_ID = query.message.chat_id
         await query.edit_message_text("▶️ <b>Поиск запущен!</b>\nБот ищет ключи в фоне...", parse_mode="HTML")
         
+        # Запускаем фоновую задачу
+        scan_task = context.application.create_task(background_scan(context, NOTIFY_CHAT_ID))
+        
     elif query.data == "stop_scan":
         is_running = False
+        if scan_task:
+            scan_task.cancel()
         await query.edit_message_text("⏸ <b>Поиск остановлен.</b>\nНажми /start чтобы продолжить.", parse_mode="HTML")
         
     elif query.data == "stats":
@@ -281,9 +285,6 @@ if __name__ == "__main__":
     webhook_url = f"https://{domain}{url_path}"
     
     print(f"🌐 Webhook: {webhook_url}")
-    
-    # Запускаем фоновый поиск
-    app.post_init = lambda app: app.create_task(background_scan(app))
     
     app.run_webhook(
         listen="0.0.0.0",
