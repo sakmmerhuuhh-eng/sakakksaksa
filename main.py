@@ -178,38 +178,53 @@ async def background_scan(context: ContextTypes.DEFAULT_TYPE, chat_id: int):
                     total_snippets += len(text_matches)
                     
                     for match in text_matches:
-                        fragment = match.get("fragment", "")
-                        
-                        for kind, pattern in PATTERNS:
-                            for m in pattern.finditer(fragment):
-                                key = m.group(0)
-                                if PLACEHOLDER.search(key):
-                                    continue
-                                
-                                if db.execute("SELECT 1 FROM keys WHERE key=?", (key,)).fetchone():
-                                    continue
-                                
-                                status = check_openai_key(key)
-                                
-                                if status == "VALID":
-                                    cycle_found += 1
-                                    total_found += 1
-                                    
-                                    msg = (
-                                        f"✅ <b>РАБОЧИЙ КЛЮЧ [{kind.upper()}]</b>\n\n"
-                                        f"<code>{key}</code>\n\n"
-                                        f"📂 {item['repository']['full_name']}\n"
-                                        f"📄 {item['path']}\n"
-                                        f"<a href='{item['html_url']}'>GitHub</a>"
-                                    )
-                                    await context.bot.send_message(chat_id, msg, parse_mode="HTML")
-                                    
-                                    db.execute("INSERT OR IGNORE INTO keys VALUES (?,?,?,?,?,?,?,?)",
-                                        (key, kind, item['repository']['full_name'], 
-                                         item['path'], item['html_url'], status, "ok", 
-                                         datetime.now(timezone.utc).isoformat()))
-                                    db.commit()
+    fragment = match.get("fragment", "")
+    
+    for kind, pattern in PATTERNS:
+        for m in pattern.finditer(fragment):
+            key = m.group(0)
+            
+            # Логируем ВСЕ найденные ключи для отладки
+            if PLACEHOLDER.search(key):
+                # Отправляем отфильтрованные тоже, но с пометкой
+                await context.bot.send_message(
+                    chat_id, 
+                    f"🚫 <b>Отфильтрован [{kind}]</b>\n<code>{key}</code>\nПричина: PLACEHOLDER",
+                    parse_mode="HTML"
+                )
+                continue
+            
+            if db.execute("SELECT 1 FROM keys WHERE key=?", (key,)).fetchone():
+                continue
+            
+            status = check_openai_key(key)
+            
+            # Логируем даже DEAD ключи
+            if status == "DEAD":
+                await context.bot.send_message(
+                    chat_id,
+                    f"❌ <b>Мертвый ключ [{kind}]</b>\n<code>{key}</code>",
+                    parse_mode="HTML"
+                )
+            
+            if status == "VALID":
+                cycle_found += 1
+                total_found += 1
                 
+                msg = (
+                    f"✅ <b>РАБОЧИЙ КЛЮЧ [{kind.upper()}]</b>\n\n"
+                    f"<code>{key}</code>\n\n"
+                    f"📂 {item['repository']['full_name']}\n"
+                    f"📄 {item['path']}\n"
+                    f"<a href='{item['html_url']}'>GitHub</a>"
+                )
+                await context.bot.send_message(chat_id, msg, parse_mode="HTML")
+                
+                db.execute("INSERT OR IGNORE INTO keys VALUES (?,?,?,?,?,?,?,?)",
+                    (key, kind, item['repository']['full_name'], 
+                     item['path'], item['html_url'], status, "ok", 
+                     datetime.now(timezone.utc).isoformat()))
+                db.commit()
                 await asyncio.sleep(2)
                 
             except Exception as e:
