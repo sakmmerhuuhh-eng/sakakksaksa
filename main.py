@@ -197,9 +197,8 @@ class GitHubSource:
         self.s = requests.Session()
         self.s.headers.update(
             {
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
+                "Authorization": f"token {token}",
+                "Accept": "application/vnd.github.v3+json",
                 "User-Agent": UA,
             }
         )
@@ -492,52 +491,50 @@ def main() -> None:
     load_env()
     
     # Получаем токен GitHub
-    # Эта строка читает переменную из среды хоста (Railway/VPS)
-gh_token = args.gh_token or os.environ.get("GITHUB_TOKEN")
-        # ... после gh_token = args.gh_token or os.environ.get("GITHUB_TOKEN") ...
+    gh_token = args.gh_token or os.environ.get("GITHUB_TOKEN")
     
+    # === ЕДИНСТВЕННАЯ ПРОВЕРКА ТОКЕНА ПРИ ЗАПУСКЕ ===
     if not gh_token:
         log("❌ ОШИБКА: GITHUB_TOKEN пуст! Проверьте переменную на хостинге.")
         sys.exit(1)
 
     log(f"🔍 Проверка токена (длина: {len(gh_token)})...")
     
-    # Проверяем, не попал ли туда мусор
     if not gh_token.startswith("ghp_"):
         log(f"❌ ОШИБКА: Токен не начинается с 'ghp_'. Начало: '{gh_token[:10]}'")
-        log("💡 Возможно, скопировался лишний текст или пробел.")
         sys.exit(1)
 
     test_headers = {
-        "Authorization": f"token {gh_token}",  # Попробуем формат 'token' вместо 'Bearer'
+        "Authorization": f"token {gh_token}",
         "Accept": "application/vnd.github.v3+json"
     }
     
     try:
         r = requests.get("https://api.github.com/user", headers=test_headers, timeout=5)
-        log(f"GitHub ответ: {r.status_code}")
         
         if r.status_code == 200:
-            log(f"✅ УСПЕХ! Пользователь: {r.json()['login']}")
+            user = r.json().get('login')
+            log(f"✅ Токен принят! Пользователь: {user}")
         elif r.status_code == 401:
-            log("❌ ТОКЕН НЕВЕРНЫЙ (401)")
-            log("1. Токен удален/отозван на GitHub?")
-            log("2. Неправильно скопирован (лишние символы)?")
-            log("3. Не выбран scope 'repo' при создании?")
+            log("❌ ТОКЕН НЕВЕРНЫЙ (401). Скрипт остановлен.")
+            log("💡 Создайте новый classic token с правами 'repo' и обновите переменную.")
             sys.exit(1)
         else:
-            log(f"⚠️ Странный ответ: {r.text[:200]}")
+            log(f"⚠️ Неожиданный ответ GitHub: {r.status_code}")
+            sys.exit(1)
     except Exception as e:
         log(f"❌ Ошибка сети при проверке: {e}")
         sys.exit(1)
-    
+    # ================================================
+
     # Инициализируем Telegram notifier если указаны данные
     tg_notifier = None
     if args.tg_token and args.tg_chat_id:
         tg_notifier = TelegramNotifier(args.tg_token, args.tg_chat_id)
         log("Telegram уведомления включены")
+        tg_notifier.send_message("🚀 KeyHunt успешно запущен!")
     elif args.tg_token or args.tg_chat_id:
-        log("WARNING: для Telegram уведомлений нужны оба параметра: --tg-token и --tg-chat-id")
+        log("WARNING: для Telegram нужны оба параметра: --tg-token и --tg-chat-id")
     
     store = Store()
     gh = GitHubSource(gh_token)
