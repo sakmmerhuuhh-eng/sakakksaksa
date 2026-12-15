@@ -159,6 +159,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.application.create_task(run_scan(context))
 
 # --- ЗАПУСК ---
+# --- ПРОСТОЙ ЗАПУСК (POLLING) ---
 if __name__ == "__main__":
     if not GH_TOKEN or not TG_TOKEN:
         print("❌ Укажите GITHUB_TOKEN и TG_TOKEN!")
@@ -168,25 +169,8 @@ if __name__ == "__main__":
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(button_handler))
     
-    # Получаем URL текущего сервиса Railway
-    # Railway автоматически создает переменную PORT и HOST/RAILWAY_PUBLIC_DOMAIN
-    port = int(os.environ.get("PORT", 8000))
-    domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN") 
+    print("🚀 Запуск KeyHunt Bot...")
     
-    if not domain:
-        print("⚠️ Не найден RAILWAY_PUBLIC_DOMAIN. Проверь настройки сервиса.")
-        # Fallback на polling если домен не доступен (для локальных тестов)
-        print("✅ Запуск в режиме Polling (локальный режим)...")
-        app.run_polling(drop_pending_updates=True)
-    else:
-        url_path = f"/{TG_TOKEN.split(':')[0]}" # Уникальный путь для webhook
-        webhook_url = f"https://{domain}{url_path}"
-        
-        print(f"🌐 Настройка Webhook: {webhook_url}")
-        app.run_webhook(
-            listen="0.0.0.0",
-            port=port,
-            url_path=url_path,
-            webhook_url=webhook_url,
-            drop_pending_updates=True # Сбрасываем старые обновления при старте
-        )
+    # drop_pending_updates=True - ГЛАВНОЕ ЛЕКАРСТВО ОТ CONFLICT
+    # Он говорит Telegram: "забудь старые обновления, начинай с чистого листа"
+    app.run_polling(drop_pending_updates=True)
