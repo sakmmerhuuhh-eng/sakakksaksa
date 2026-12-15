@@ -3,6 +3,8 @@
 
 import os
 import re
+import sys
+import fcntl
 import sqlite3
 import time
 import requests
@@ -10,12 +12,24 @@ from datetime import datetime, timezone
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler, CallbackQueryHandler
 
+# --- ЗАЩИТА ОТ ДУБЛИКАТОВ (ОБЯЗАТЕЛЬНО ДЛЯ RAILWAY) ---
+LOCK_FILE = "/tmp/keyhunt_bot.lock"
+try:
+    _lock_fd = open(LOCK_FILE, "w")
+    fcntl.flock(_lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    _lock_fd.write(str(os.getpid()))
+    _lock_fd.flush()
+except BlockingIOError:
+    print("❌ Бот уже запущен в другом процессе! Выход...")
+    sys.exit(0) # Выходим тихо, чтобы не спамить логами
+except Exception as e:
+    print(f"⚠️ Ошибка создания лока: {e}")
+
 # --- КОНФИГУРАЦИЯ ---
 GH_TOKEN = os.environ.get("GITHUB_TOKEN")
 TG_TOKEN = os.environ.get("TG_TOKEN")
 DB_PATH = "keyhunt.sqlite3"
 
-# Только реальные форматы ключей OpenAI (Claude полностью удален)
 PATTERNS = [
     ("proj", re.compile(r"\bsk-proj-[A-Za-z0-9_\-]{40,250}")),
     ("legacy", re.compile(r"\bsk-[A-Za-z0-9]{40,64}\b")),
@@ -50,31 +64,26 @@ def check_openai_key(key: str):
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     try:
         r = requests.get("https://api.openai.com/v1/models", headers=headers, timeout=10)
-        if r.status_code == 200:
-            return "VALID", "Рабочий ключ"
-        elif r.status_code == 401:
-            return "DEAD", "Неверный или отозван"
-        elif r.status_code == 429:
-            return "VALID", "Рабочий (лимит запросов)"
-        else:
-            return "UNKNOWN", f"HTTP {r.status_code}"
+        if r.status_code == 200: return "VALID", "Рабочий ключ"
+        elif r.status_code == 401: return "DEAD", "Неверный или отозван"
+        elif r.status_code == 429: return "VALID", "Рабочий (лимит)"
+        else: return "UNKNOWN", f"HTTP {r.status_code}"
     except Exception as e:
         return "ERROR", str(e)
 
-# --- ЛОГИКА ПОИСКА И ОТПРАВКИ ---
+# --- ЛОГИКА ПОИСКА ---
 async def run_scan(context: ContextTypes.DEFAULT_TYPE):
     chat_id = context.job.chat_id
     
-    # Проверка токена GitHub перед стартом
     test_headers = {"Authorization": f"token {GH_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     r = requests.get("https://api.github.com/user", headers=test_headers, timeout=5)
     
     if r.status_code != 200:
-        await context.bot.send_message(chat_id, f"❌ Ошибка GitHub токена (статус {r.status_code}). Проверь права 'repo'.")
+        await context.bot.send_message(chat_id, f"❌ Ошибка GitHub токена ({r.status_code})")
         return
         
     user = r.json().get('login')
-    await context.bot.send_message(chat_id, f"✅ Токен принят ({user}). Начинаю поиск OpenAI ключей...")
+    await context.bot.send_message(chat_id, f"✅ Токен принят ({user}). Ищу OpenAI ключи...")
 
     for query in QUERIES:
         page = 1
@@ -87,93 +96,77 @@ async def run_scan(context: ContextTypes.DEFAULT_TYPE):
                     timeout=15
                 )
                 
-                # Обработка Rate Limit
                 if r.status_code == 403:
                     reset = int(r.headers.get("X-RateLimit-Reset", 0))
                     wait = max(reset - int(time.time()) + 5, 15)
-                    await context.bot.send_message(chat_id, f"⏳ Лимит GitHub. Жду {wait} сек...")
+                    await context.bot.send_message(chat_id, f"⏳ Лимит GitHub. Жду {wait}с...")
                     time.sleep(wait)
                     continue
                     
-                if r.status_code != 200:
-                    break
+                if r.status_code != 200: break
                     
                 items = r.json().get("items", [])
-                if not items:
-                    break
+                if not items: break
                     
                 for item in items:
                     raw_url = item["html_url"].replace("github.com", "raw.githubusercontent.com").replace("/blob/", "/")
                     try:
                         code = requests.get(raw_url, timeout=10).text
-                    except:
-                        continue
+                    except: continue
                         
                     for kind, pattern in PATTERNS:
                         for match in pattern.finditer(code):
                             key = match.group(0)
-                            
-                            # Пропускаем фейки/примеры
-                            if PLACEHOLDER.search(key):
-                                continue
+                            if PLACEHOLDER.search(key): continue
                                 
-                            # Проверяем валидность ПЕРЕД отправкой
                             status, detail = check_openai_key(key)
                             
-                            # Отправляем ТОЛЬКО РАБОЧИЕ ключи ПОЛНОСТЬЮ
                             if status == "VALID":
                                 msg = (
-                                    f"✅ <b>НАЙДЕН РАБОЧИЙ КЛЮЧ [{kind.upper()}]</b>\n\n"
-                                    f"<b>КЛЮЧ:</b>\n<code>{key}</code>\n\n"
-                                    f"<b>РЕПО:</b> {item['repository']['full_name']}\n"
-                                    f"<b>ФАЙЛ:</b> {item['path']}\n"
-                                    f"<a href='{item['html_url']}'>Открыть на GitHub</a>"
+                                    f"✅ <b>РАБОЧИЙ КЛЮЧ [{kind.upper()}]</b>\n\n"
+                                    f"<code>{key}</code>\n\n"
+                                    f"📂 {item['repository']['full_name']}\n"
+                                    f"📄 {item['path']}\n"
+                                    f"<a href='{item['html_url']}'>GitHub</a>"
                                 )
                                 await context.bot.send_message(chat_id, msg, parse_mode="HTML")
                                 
-                                # Сохраняем в БД
-                                db.execute(
-                                    "INSERT OR IGNORE INTO keys VALUES (?,?,?,?,?,?,?,?)",
+                                db.execute("INSERT OR IGNORE INTO keys VALUES (?,?,?,?,?,?,?,?)",
                                     (key, kind, item['repository']['full_name'], 
                                      item['path'], item['html_url'], status, detail, 
-                                     datetime.now(timezone.utc).isoformat())
-                                )
+                                     datetime.now(timezone.utc).isoformat()))
                                 db.commit()
                                 
                 page += 1
-                time.sleep(6) # Пауза между страницами
+                time.sleep(6)
                 
             except Exception as e:
-                await context.bot.send_message(chat_id, f"❌ Ошибка поиска: {e}")
+                await context.bot.send_message(chat_id, f"❌ Ошибка: {e}")
                 break
                 
-    await context.bot.send_message(chat_id, "🏁 Цикл поиска завершен. Жду следующую команду...")
+    await context.bot.send_message(chat_id, "🏁 Поиск завершен.")
 
-# --- ОБРАБОТЧИКИ КОМАНД ---
+# --- ОБРАБОТЧИКИ ---
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    keyboard = [[InlineKeyboardButton("🔍 Запустить поиск OpenAI", callback_data="scan")]]
-    reply_markup = InlineKeyboardMarkup(keyboard)
-    await update.message.reply_text("🤖 <b>KeyHunt Bot (OpenAI Only)</b>\nНажми кнопку ниже для запуска:", 
-                                   reply_markup=reply_markup, parse_mode="HTML")
+    keyboard = [[InlineKeyboardButton("🔍 Запустить поиск", callback_data="scan")]]
+    await update.message.reply_text("🤖 <b>KeyHunt Bot</b>\nНажми кнопку:", 
+                                   reply_markup=InlineKeyboardMarkup(keyboard), parse_mode="HTML")
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    
     if query.data == "scan":
-        # Запускаем сканирование асинхронно, чтобы бот не завис
         context.application.create_task(run_scan(context))
 
 # --- ЗАПУСК ---
 if __name__ == "__main__":
     if not GH_TOKEN or not TG_TOKEN:
-        print("❌ Укажите GITHUB_TOKEN и TG_TOKEN в переменных окружения!")
+        print("❌ Укажите GITHUB_TOKEN и TG_TOKEN!")
         exit(1)
         
     app = ApplicationBuilder().token(TG_TOKEN).build()
-    
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(button_handler))
     
-    print("✅ Бот запущен! Напишите /start в Telegram")
+    print("✅ Бот запущен!")
     app.run_polling()
