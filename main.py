@@ -47,8 +47,9 @@ PATTERNS = [
     ("legacy", 1, re.compile(r"\bsk-[A-Za-z0-9]{40,64}\b")),
     ("svc", 2, re.compile(r"\bsk-svcacct-[A-Za-z0-9_\-]{40,250}")),
     ("admin", 3, re.compile(r"\bsk-admin-[A-Za-z0-9_\-]{40,250}")),
+    # Ищем только реальные ключи Anthropic (начинаются с sk-ant-)
     ("anthropic", 4, re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{40,250}")),
-    ("claude", 5, re.compile(r"\bclaude[A-Za-z0-9_\-]{10,250}\b", re.I)),
+    # Убрали общий "claude", чтобы не ловить названия моделей и переменные
 ]
 
 PLACEHOLDER = re.compile(
