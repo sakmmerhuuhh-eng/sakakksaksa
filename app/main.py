@@ -80,6 +80,8 @@ async def get_config():
             "crypto_enabled": crypto_on,
             "card_enabled": (await get_setting(db, "pay_uk_card", "false")) == "true",
             "support_contact": await get_setting(db, "support_contact", ""),
+            "card_details": await get_setting(db, "card_details", ""),
+            "card_label": await get_setting(db, "card_label", "Оплата картой"),
             "min_topup": await get_float(db, "min_topup", 10.0),
             "buy_enabled": lzt.configured,
         }
@@ -180,29 +182,54 @@ async def order_code(order_id: int, request: Request):
 
 @app.post("/api/reviews")
 async def create_review(request: Request):
-    data = await request.json()
-    init_data = request.headers.get("X-Telegram-Init-Data", "")
-    if config.WEBAPP_AUTH_REQUIRED and not verify_webapp_init_data(init_data, TOKEN):
-        raise HTTPException(401, "Откройте магазин через Telegram-бота.")
-    text = str(data.get("text", "")).strip()
+    # Отзывы всегда привязаны к реальному Telegram-пользователю.
+    user = await auth_user(request)
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(400, "Некорректные данные отзыва.")
+    text_value = str(data.get("text", "")).strip()
     try:
         rating = int(data.get("rating", 5))
     except (TypeError, ValueError):
         rating = 0
-    if not text or len(text) > 800 or rating not in range(1, 6):
-        raise HTTPException(400, "Проверьте текст и оценку.")
-    u = parse_init_user(init_data) if init_data else {}
+    if not text_value or len(text_value) > 800 or rating not in range(1, 6):
+        raise HTTPException(400, "Напишите отзыв до 800 символов и выберите оценку от 1 до 5.")
     async with SessionLocal() as db:
-        db.add(Review(user_id=int(u.get("id", 0) or 0), name=(u.get("first_name") or "Покупатель")[:60],
-                      text=text, rating=rating, approved=False))
+        review = Review(
+            user_id=user["id"],
+            name=(user.get("name") or "Покупатель")[:60],
+            text=text_value,
+            rating=rating,
+            approved=False,
+            posted=False,
+        )
+        db.add(review)
         await db.commit()
-    return {"ok": True, "message": "Отзыв отправлен на модерацию."}
+        review_id = review.id
+    await runtime.notify_admin(f"⭐ Новый отзыв #{review_id}, оценка {rating}/5. Проверьте командой /reviewqueue.")
+    return {"ok": True, "id": review_id, "message": "Отзыв отправлен на модерацию. Спасибо!"}
 
 
 # ============================== админка ==============================
-def require_admin(secret: str):
-    if not config.ADMIN_SECRET or not hmac.compare_digest(secret or "", config.ADMIN_SECRET):
-        raise HTTPException(403, "Доступ запрещён")
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "MaskYoY").lstrip("@").casefold()
+
+
+def require_admin(secret: str = "", init_data: str = ""):
+    """Админка доступна только по подписанному Telegram initData админа.
+    ADMIN_SECRET оставлен как аварийный способ входа, если он явно настроен.
+    """
+    if init_data and verify_webapp_init_data(init_data, TOKEN):
+        user = parse_init_user(init_data)
+        uid = int(user.get("id", 0) or 0)
+        username = str(user.get("username") or "").casefold()
+        if (config.ADMIN_ID and uid == config.ADMIN_ID) or (
+            username and username == ADMIN_USERNAME
+        ):
+            return
+    if config.ADMIN_SECRET and secret and hmac.compare_digest(secret, config.ADMIN_SECRET):
+        return
+    raise HTTPException(403, "Доступ запрещён. Откройте админ-панель кнопкой в Telegram-боте.")
 
 
 @app.get("/admin")
@@ -212,13 +239,14 @@ async def admin_page():
 
 SETTING_KEYS = {
     "margin_percent", "fx_rate", "min_profit_percent", "sync_minutes", "auto_sync", "min_topup",
-    "supplier_threshold", "support_contact", "pay_uk_card", "pay_cryptobot", "pay_xrocket", "pay_stars",
+    "supplier_threshold", "support_contact", "card_details", "card_label", "pay_uk_card", "pay_cryptobot", "pay_xrocket", "pay_stars",
 }
 
 
 @app.get("/api/admin/settings")
-async def admin_settings(x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def admin_settings(x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     async with SessionLocal() as db:
         rows = (await db.execute(select(Setting))).scalars().all()
         d = {x.key: x.value for x in rows}
@@ -228,8 +256,9 @@ async def admin_settings(x_admin_secret: str = Header(default="")):
 
 
 @app.post("/api/admin/settings")
-async def save_settings(request: Request, x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def save_settings(request: Request, x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     d = await request.json()
     async with SessionLocal() as db:
         for key, value in d.items():
@@ -251,8 +280,9 @@ async def save_settings(request: Request, x_admin_secret: str = Header(default="
 
 
 @app.get("/api/admin/lzt/status")
-async def lzt_status(x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def lzt_status(x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     out = {"configured": lzt.configured, "sync": sync.status, "balance": None, "error": None}
     if lzt.configured:
         try:
@@ -263,8 +293,9 @@ async def lzt_status(x_admin_secret: str = Header(default="")):
 
 
 @app.post("/api/admin/lzt/sync")
-async def lzt_sync(x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def lzt_sync(x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     return await sync.run_sync()
 
 
@@ -278,8 +309,9 @@ def _rule_dict(r: LztRule) -> dict:
 
 
 @app.get("/api/admin/rules")
-async def rules_list(x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def rules_list(x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     async with SessionLocal() as db:
         rows = (await db.execute(select(LztRule).order_by(LztRule.id))).scalars().all()
         counts = dict((await db.execute(select(Product.rule_id, func.count(Product.id)).where(
@@ -289,8 +321,9 @@ async def rules_list(x_admin_secret: str = Header(default="")):
 
 
 @app.post("/api/admin/rules")
-async def rules_save(request: Request, x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def rules_save(request: Request, x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     d = await request.json()
     name = str(d.get("name", "")).strip()[:80]
     if not name:
@@ -318,8 +351,9 @@ async def rules_save(request: Request, x_admin_secret: str = Header(default=""))
 
 
 @app.delete("/api/admin/rules/{rule_id}")
-async def rules_delete(rule_id: int, x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def rules_delete(rule_id: int, x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     async with SessionLocal() as db:
         r = await db.get(LztRule, rule_id)
         if r:
@@ -330,9 +364,10 @@ async def rules_delete(rule_id: int, x_admin_secret: str = Header(default="")):
 
 
 @app.post("/api/admin/rules/preview")
-async def rules_preview(request: Request, x_admin_secret: str = Header(default="")):
+async def rules_preview(request: Request, x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
     """Пробный поиск по фильтрам (без сохранения): сколько лотов и по каким ценам."""
-    require_admin(x_admin_secret)
+    require_admin(x_admin_secret, x_telegram_init_data)
     d = await request.json()
     async with SessionLocal() as db:
         margin, fx = await sync.get_pricing(db)
@@ -356,8 +391,9 @@ async def rules_preview(request: Request, x_admin_secret: str = Header(default="
 
 
 @app.get("/api/admin/products")
-async def admin_products(x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def admin_products(x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     async with SessionLocal() as db:
         rows = (await db.execute(select(Product).order_by(Product.id.desc()).limit(300))).scalars().all()
         return [{"id": p.id, "name": p.name, "category": p.category, "country": p.country, "price": p.price,
@@ -366,8 +402,9 @@ async def admin_products(x_admin_secret: str = Header(default="")):
 
 
 @app.post("/api/admin/products")
-async def save_product(request: Request, x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def save_product(request: Request, x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     d = await request.json()
     async with SessionLocal() as db:
         pid = d.get("id")
@@ -389,8 +426,9 @@ async def save_product(request: Request, x_admin_secret: str = Header(default=""
 
 
 @app.delete("/api/admin/products/{product_id}")
-async def delete_product(product_id: int, x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def delete_product(product_id: int, x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     async with SessionLocal() as db:
         obj = await db.get(Product, product_id)
         if obj:
@@ -400,8 +438,9 @@ async def delete_product(product_id: int, x_admin_secret: str = Header(default="
 
 
 @app.get("/api/admin/orders")
-async def admin_orders(x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def admin_orders(x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     async with SessionLocal() as db:
         rows = (await db.execute(select(Order).order_by(desc(Order.id)).limit(100))).scalars().all()
     return [{"id": o.id, "user_id": o.user_id, "name": o.product_name, "price": o.price, "cost": o.cost,
@@ -411,26 +450,80 @@ async def admin_orders(x_admin_secret: str = Header(default="")):
 
 
 @app.post("/api/admin/orders/{order_id}/refund")
-async def admin_order_refund(order_id: int, x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def admin_order_refund(order_id: int, x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     return {"message": await shop.admin_refund(order_id)}
 
 
 @app.post("/api/admin/orders/{order_id}/recheck")
-async def admin_order_recheck(order_id: int, x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def admin_order_recheck(order_id: int, x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     return {"message": await shop.admin_recheck(order_id)}
 
 
 @app.get("/api/admin/stats")
-async def admin_stats(x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def admin_stats(x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     return await shop.stats()
 
 
+@app.get("/api/admin/reviews")
+async def admin_reviews(x_admin_secret: str = Header(default=""),
+                        x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
+    async with SessionLocal() as db:
+        rows = (await db.execute(select(Review).order_by(desc(Review.id)).limit(100))).scalars().all()
+    return [{"id": r.id, "user_id": r.user_id, "name": r.name, "text": r.text,
+             "rating": r.rating, "approved": r.approved, "posted": r.posted} for r in rows]
+
+
+@app.post("/api/admin/reviews/{review_id}/approve")
+async def admin_review_approve(review_id: int, x_admin_secret: str = Header(default=""),
+                               x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
+    async with SessionLocal() as db:
+        review = await db.get(Review, review_id)
+        if not review:
+            raise HTTPException(404, "Отзыв не найден")
+        if review.posted:
+            return {"ok": True, "message": "Отзыв уже опубликован."}
+        if not bot or not config.REVIEWS_CHAT_ID:
+            raise HTTPException(503, "Не настроен бот или REVIEWS_CHAT_ID.")
+        try:
+            await bot.send_message(
+                config.REVIEWS_CHAT_ID,
+                f"⭐ <b>Отзыв о OWERPASS STORE</b>\\nОценка: {'⭐' * review.rating}\\n\\n"
+                f"{runtime.esc(review.text)}\\n\\n— {runtime.esc(review.name)}"
+            )
+        except Exception as e:
+            runtime.log.exception("review publish failed")
+            raise HTTPException(502, "Не удалось опубликовать отзыв. Проверьте права бота в канале.")
+        review.approved = True
+        review.posted = True
+        await db.commit()
+    return {"ok": True, "message": "Отзыв опубликован."}
+
+
+@app.post("/api/admin/reviews/{review_id}/reject")
+async def admin_review_reject(review_id: int, x_admin_secret: str = Header(default=""),
+                              x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
+    async with SessionLocal() as db:
+        review = await db.get(Review, review_id)
+        if not review:
+            raise HTTPException(404, "Отзыв не найден")
+        await db.delete(review)
+        await db.commit()
+    return {"ok": True, "message": "Отзыв отклонён."}
+
+
 @app.get("/api/admin/users")
-async def admin_users(x_admin_secret: str = Header(default="")):
-    require_admin(x_admin_secret)
+async def admin_users(x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
     async with SessionLocal() as db:
         rows = (await db.execute(select(User).order_by(desc(User.balance)).limit(100))).scalars().all()
     return [{"user_id": u.user_id, "username": u.username, "first_name": u.first_name,
@@ -438,9 +531,10 @@ async def admin_users(x_admin_secret: str = Header(default="")):
 
 
 @app.post("/api/admin/balance")
-async def admin_balance(request: Request, x_admin_secret: str = Header(default="")):
+async def admin_balance(request: Request, x_admin_secret: str = Header(default=""),
+                      x_telegram_init_data: str = Header(default="")):
     """Ручное начисление/списание баланса пользователя (оплата картой и т.п.)."""
-    require_admin(x_admin_secret)
+    require_admin(x_admin_secret, x_telegram_init_data)
     d = await request.json()
     try:
         uid, amount = int(d.get("user_id")), float(d.get("amount"))

@@ -27,7 +27,11 @@ async function api(url, opts = {}) {
   const r = await fetch(url, opts);
   let d = {};
   try { d = await r.json(); } catch (e) {}
-  if (!r.ok) throw Error(d.detail || `Ошибка ${r.status}`);
+  if (!r.ok) {
+    const detail = typeof d.detail === 'string' ? d.detail :
+      Array.isArray(d.detail) ? d.detail.map(x => x.msg).join('; ') : '';
+    throw Error(detail || `Ошибка ${r.status}`);
+  }
   return d;
 }
 
@@ -45,7 +49,7 @@ async function loadMe() {
     $('balanceValue').textContent = money(me.balance);
     $('ordersSection').hidden = false;
     loadOrders();
-  } catch (e) { $('balanceValue').textContent = '—'; }
+  } catch (e) { $('balanceValue').textContent = '—'; console.warn('Profile load:', e.message); }
   return me;
 }
 
@@ -62,7 +66,7 @@ function openTopup() {
     html += `<p>Автоматическое пополнение пока не подключено.</p>`;
   }
   if (cfg.card_enabled || !cfg.crypto_enabled) {
-    html += `<p>Пополнение картой: напишите ${cfg.support_contact ? `<b>${esc(cfg.support_contact)}</b>` : 'администратору'} и укажите свой ID: <b>${esc(me?.id || '')}</b>.</p>`;
+    html += `<p>${esc(cfg.card_label || 'Пополнение картой')}: ${cfg.card_details ? `<b>${esc(cfg.card_details).replace(/\\n/g, '<br>')}</b>` : 'реквизиты уточняйте у администратора'}. После оплаты отправьте чек ${cfg.support_contact ? `в ${esc(cfg.support_contact)}` : 'администратору'} и укажите свой ID: <b>${esc(me?.id || '')}</b>.</p>`;
   }
   openModal(html);
   document.querySelectorAll('[data-amt]').forEach(b => b.onclick = () => { $('topupAmount').value = b.dataset.amt; });
@@ -218,6 +222,7 @@ $('stars').addEventListener('click', event => {
 $('stars').querySelector('[data-rating="5"]').click();
 $('sendReview').addEventListener('click', async () => {
   const text = $('reviewText').value.trim(), button = $('sendReview');
+  if (!initData()) return toast('Откройте Mini App через кнопку в Telegram-боте.');
   if (!text) return toast('Напишите текст отзыва.');
   button.disabled = true;
   try {
@@ -227,3 +232,32 @@ $('sendReview').addEventListener('click', async () => {
 });
 
 load().then(loadMe);
+
+
+/* ---------- мобильная навигация ---------- */
+function showPage(page) {
+  const allowed = ['catalog', 'orders', 'reviews', 'help'];
+  if (!allowed.includes(page)) page = 'catalog';
+  document.querySelectorAll('[data-view]').forEach(section => {
+    section.hidden = section.dataset.view !== page;
+  });
+  document.querySelectorAll('#bottomNav [data-page]').forEach(button => {
+    const active = button.dataset.page === page;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-current', active ? 'page' : 'false');
+  });
+  if (page === 'orders' && me) loadOrders();
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+$('bottomNav')?.addEventListener('click', event => {
+  const button = event.target.closest('[data-page]');
+  if (button) showPage(button.dataset.page);
+});
+if (location.hash === '#reviews') showPage('reviews');
+else showPage('catalog');
+
+window.addEventListener('load', () => {
+  document.body.classList.remove('app-loading');
+  document.body.classList.add('app-ready');
+  setTimeout(() => $('splash')?.remove(), 650);
+});

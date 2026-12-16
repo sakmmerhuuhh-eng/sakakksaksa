@@ -8,19 +8,19 @@ from .db import SessionLocal, User, Review, Setting, Product, get_float, set_set
 from .lzt import lzt, LztError
 from .runtime import esc
 
-ADMIN_USERNAME = "maskyoy"
-ADMIN_PANEL_URL = "https://sakakksaksa-production-45aa999e.up.railway.app/admin"
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "MaskYoY").lstrip("@").casefold()
+ADMIN_PANEL_URL = os.getenv(
+    "ADMIN_PANEL_URL",
+    "https://sakakksaksa-production-45aa999e.up.railway.app/admin",
+)
 
 
 def is_admin(message, admin_id):
-    """Основная проверка по Telegram ID + резервная проверка по username."""
-    user = message.from_user
+    user = getattr(message, "from_user", None)
     if not user:
         return False
-    return bool(
-        (admin_id and user.id == admin_id)
-        or (user.username and user.username.casefold() == ADMIN_USERNAME)
-    )
+    return bool((admin_id and user.id == admin_id) or
+                (user.username and user.username.casefold() == ADMIN_USERNAME))
 
 def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
     r=Router()
@@ -42,27 +42,22 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
             if not u:
                 db.add(User(user_id=m.from_user.id,username=m.from_user.username or "",first_name=m.from_user.first_name or ""))
                 await db.commit()
-        webapp_url = os.getenv("WEBAPP_URL", "https://example.up.railway.app")
-        kb = ReplyKeyboardMarkup(
-            keyboard=[
-                [KeyboardButton(text="🛍 Открыть магазин", web_app=WebAppInfo(url=webapp_url))],
-                [KeyboardButton(text="⭐ Оставить отзыв"), KeyboardButton(text="💰 Мой баланс")],
-                [KeyboardButton(text="🆘 Поддержка"), KeyboardButton(text="🆔 Мой ID")],
-            ],
-            resize_keyboard=True,
-            input_field_placeholder="Выберите действие…",
-        )
+        webapp_url = (os.getenv("WEBAPP_URL") or "https://sakakksaksa-production-45aa999e.up.railway.app").rstrip("/")
+        rows = [
+            [KeyboardButton(text="🛍 Открыть магазин", web_app=WebAppInfo(url=webapp_url))],
+            [KeyboardButton(text="⭐ Оставить отзыв", web_app=WebAppInfo(url=webapp_url + "/#reviews"))],
+            [KeyboardButton(text="💰 Мой баланс"), KeyboardButton(text="📦 Мои заказы")],
+            [KeyboardButton(text="🆘 Поддержка"), KeyboardButton(text="🆔 Мой ID")],
+        ]
+        if is_admin(m, admin_id):
+            rows.append([KeyboardButton(text="⚙️ Админ-панель", web_app=WebAppInfo(url=ADMIN_PANEL_URL))])
+        kb = ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, input_field_placeholder="Выберите действие")
         await m.answer(
-            "Добро пожаловать в <b>OWERPASS STORE</b>! 🛍\n"
-            "Здесь можно открыть каталог, проверить баланс и связаться с поддержкой.",
+            "✨ Добро пожаловать в <b>OWERPASS STORE</b>!\\n"
+            "Каталог, покупки, баланс и отзывы — в одном месте.\\n"
+            "Выберите нужный раздел в меню ниже.",
             reply_markup=kb,
         )
-        if is_admin(m, admin_id):
-            admin_kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="⚙️ Открыть админ-панель", url=ADMIN_PANEL_URL)],
-                [InlineKeyboardButton(text="📊 Статистика", callback_data="admin_stats")],
-            ])
-            await m.answer("👑 <b>Панель администратора</b>", reply_markup=admin_kb)
 
     @r.callback_query(F.data=="check_sub")
     async def check_sub(c):
@@ -77,114 +72,61 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
 
     @r.message(F.text == "⭐ Оставить отзыв")
     async def review_help(m: Message):
-        webapp_url = os.getenv("WEBAPP_URL", "https://example.up.railway.app")
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="⭐ Перейти к отзывам", web_app=WebAppInfo(url=webapp_url))]
-        ])
-        await m.answer(
-            "Оставить отзыв можно прямо в Mini App: откройте магазин и перейдите в раздел «Отзывы».",
-            reply_markup=kb,
-        )
+        webapp_url = (os.getenv("WEBAPP_URL") or "https://sakakksaksa-production-45aa999e.up.railway.app").rstrip("/")
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="⭐ Написать отзыв", web_app=WebAppInfo(url=webapp_url + "/#reviews"))
+        ]])
+        await m.answer("Нажмите кнопку ниже — откроется форма отзыва.", reply_markup=kb)
 
     @r.message(F.text == "💰 Мой баланс")
-    async def my_balance_button(m: Message):
+    async def balance_user(m: Message):
         async with SessionLocal() as db:
-            user = await db.get(User, m.from_user.id)
-            if not user:
-                return await m.answer("Нажмите /start, чтобы зарегистрироваться.")
-            balance_value = float(user.balance or 0)
-        await m.answer(f"💰 Ваш баланс: <b>{balance_value:g} {esc(config.CURRENCY)}</b>")
+            u = await db.get(User, m.from_user.id)
+        if not u:
+            return await m.answer("Нажмите /start, чтобы создать профиль.")
+        await m.answer(f"💰 Ваш баланс: <b>{float(u.balance or 0):g} {esc(config.CURRENCY)}</b>")
+
+    @r.message(F.text == "📦 Мои заказы")
+    async def orders_user(m: Message):
+        from .db import Order
+        async with SessionLocal() as db:
+            rows = (await db.execute(
+                select(Order).where(Order.user_id == m.from_user.id).order_by(Order.id.desc()).limit(10)
+            )).scalars().all()
+        if not rows:
+            return await m.answer("Покупок пока нет. Загляните в каталог 🛍")
+        labels = {"delivered": "Выдан", "review": "Проверка", "processing": "В процессе", "refunded": "Возврат"}
+        lines = [f"#{o.id} · {esc(o.product_name)} · {o.price:g} {esc(config.CURRENCY)} · {labels.get(o.status, o.status)}" for o in rows]
+        await m.answer("📦 <b>Ваши последние заказы</b>\\n" + "\\n".join(lines))
 
     @r.message(F.text == "🆘 Поддержка")
-    async def support_button(m: Message):
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="Написать в поддержку", url="https://t.me/MaskYoY")]
-        ])
-        await m.answer("Если возник вопрос по заказу или оплате — напишите администратору.", reply_markup=kb)
+    async def support_user(m: Message):
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Написать @MaskYoY", url="https://t.me/MaskYoY")
+        ]])
+        await m.answer("Если возник вопрос по покупке или оплате — напишите в поддержку.", reply_markup=kb)
 
     @r.message(F.text == "🆔 Мой ID")
-    async def my_id_button(m: Message):
+    async def user_id(m: Message):
         await m.answer(f"Ваш Telegram ID: <code>{m.from_user.id}</code>")
-
-    @r.callback_query(F.data == "admin_stats")
-    async def admin_stats_callback(c):
-        if not is_admin(c, admin_id):
-            return await c.answer("Нет доступа.", show_alert=True)
-        stats = await shop.stats()
-        await c.message.answer(
-            f"📊 <b>Статистика OWERPASS STORE</b>\n"
-            f"Заказов: {stats['orders']}\n"
-            f"Выручка: {stats['revenue']:g} {esc(config.CURRENCY)}\n"
-            f"Прибыль: {stats['profit']:g} {esc(config.CURRENCY)}\n"
-            f"Пользователей: {stats['users']}\n"
-            f"Товаров: {stats['products']}\n"
-            f"Заказов на проверке: {stats['review']}"
-        )
-        await c.answer()
 
     @r.message(Command("help"))
     async def help_cmd(m: Message):
         if not is_admin(m, admin_id):
             return await m.answer("Откройте магазин кнопкой «🛍 Открыть магазин». Баланс, покупки и пополнение — внутри Mini App.")
-        await m.answer(
-            "👑 <b>Команды администратора</b>\\n"
-            "/stats — выручка и прибыль\\n"
-            "/users — количество пользователей и общий баланс\\n"
-            "/user USER_ID — информация о пользователе\\n"
-            "/sync — обновить товары с LZT\\n"
-            "/balance — баланс LZT\\n"
-            "/setbalance ЧИСЛО — сохранить баланс LZT вручную\\n"
-            "/setthreshold ЧИСЛО — порог напоминания LZT\\n"
-            "/addbalance USER_ID СУММА — начислить баланс\\n"
-            "/orders — последние заказы\\n"
-            "/recheck ID — проверить зависший заказ\\n"
-            "/refund ID — вернуть деньги по заказу\\n"
-            "/broadcast ТЕКСТ — рассылка\\n"
-            "/reviewqueue — очередь отзывов\\n"
-            "/approve ID /reject ID — обработать отзыв\\n"
-            f"Админ-панель: {ADMIN_PANEL_URL}"
-        )
-
-    @r.message(Command("users"))
-    async def users_cmd(m: Message):
-        if not is_admin(m, admin_id):
-            return
-        async with SessionLocal() as db:
-            total = await db.scalar(select(func.count()).select_from(User))
-            balance_total = await db.scalar(select(func.coalesce(func.sum(User.balance), 0)))
-        await m.answer(
-            f"👥 <b>Пользователи</b>\nВсего: {total or 0}\n"
-            f"Суммарный баланс: {float(balance_total or 0):g} {esc(config.CURRENCY)}"
-        )
-
-    @r.message(Command("user"))
-    async def user_cmd(m: Message):
-        if not is_admin(m, admin_id):
-            return
-        try:
-            uid = int(m.text.split(maxsplit=1)[1])
-        except Exception:
-            return await m.answer("Формат: /user USER_ID")
-        async with SessionLocal() as db:
-            user = await db.get(User, uid)
-        if not user:
-            return await m.answer("Пользователь не найден.")
-        username = f"@{user.username}" if user.username else "не указан"
-        await m.answer(
-            f"👤 <b>Пользователь</b>\nID: <code>{user.user_id}</code>\n"
-            f"Имя: {esc(user.first_name or '—')}\n"
-            f"Username: {esc(username)}\n"
-            f"Баланс: {float(user.balance or 0):g} {esc(config.CURRENCY)}"
-        )
+        await m.answer("Команды админа:\n/stats — выручка и прибыль\n/sync — обновить товары с LZT сейчас\n/balance — баланс LZT\n"
+                       "/setthreshold ЧИСЛО — порог напоминания о балансе LZT\n/addbalance USER_ID СУММА — начислить баланс покупателю\n"
+                       "/orders — последние заказы\n/recheck ID — проверить зависший заказ\n/refund ID — вернуть деньги по зависшему заказу\n"
+                       "/broadcast ТЕКСТ — рассылка\n/reviewqueue /approve ID /reject ID — отзывы")
 
     @r.message(Command("reviewqueue"))
     async def reviewqueue(m: Message):
         if not is_admin(m,admin_id): return
         async with SessionLocal() as db:
-            rows=(await db.execute(select(Review).where(Review.approved==False))).scalars().all()
+            rows=(await db.execute(select(Review).where(Review.posted == False))).scalars().all()
         if not rows: return await m.answer("Новых отзывов нет.")
         for x in rows[:20]:
-            await m.answer(f"<b>Отзыв #{x.id}</b> · {x.rating}/5 · {x.name}\n{x.text}\n/approve {x.id} · /reject {x.id}")
+            await m.answer(f"<b>Отзыв #{x.id}</b> · {x.rating}/5 · {esc(x.name)}\n{esc(x.text)}\n/approve {x.id} · /reject {x.id}")
 
     @r.message(Command("approve"))
     async def approve(m: Message):
@@ -198,7 +140,7 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
             await db.commit()
             if not rev.posted:
                 try:
-                    await bot.send_message(reviews_chat_id, f"⭐ <b>Отзыв о OWERPASS STORE</b>\nОценка: {'⭐'*rev.rating}\n\n{rev.text}\n\n— {rev.name}")
+                    await bot.send_message(reviews_chat_id, f"⭐ <b>Отзыв о OWERPASS STORE</b>\nОценка: {'⭐'*rev.rating}\n\n{esc(rev.text)}\n\n— {esc(rev.name)}")
                     rev.posted=True
                     await db.commit()
                 except Exception as e:

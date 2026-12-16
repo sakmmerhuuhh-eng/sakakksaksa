@@ -28,3 +28,60 @@
 .order b{display:block;font-size:14px}.order small{color:var(--muted)}
 .order .st{font-size:12px;font-weight:800;padding:4px 9px;border-radius:99px;background:#16273d}
 .st.delivered{color:var(--cyan)}.st.review,.st.processing{color:#f4c56a}.st.refunded{color:var(--muted)}
+
+
+/* OWERPASS refresh: motion, touch targets and Telegram safe areas */
+:root{--safe-top:env(safe-area-inset-top,0px)}
+html{scroll-behavior:smooth}
+button,a,select{ -webkit-tap-highlight-color:transparent }
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.shell{padding-top:max(16px,var(--safe-top))}
+.hero,.catalog-section,.section-card,.topbar{animation:rise-in .55s cubic-bezier(.2,.75,.25,1) both}
+.catalog-section{animation-delay:.06s}.section-card{animation-delay:.1s}
+.item{animation:rise-in .4s ease both}
+.item:active{transform:scale(.99)}
+.splash{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:radial-gradient(circle at 50% 42%,#1c5367 0,#0b1726 45%,#080d17 100%);transition:opacity .35s ease,visibility .35s ease}
+.splash-mark{width:76px;height:76px;border-radius:24px;background:#fff;display:grid;place-items:center;box-shadow:0 12px 55px #55d2ca44;animation:logo-pop .7s cubic-bezier(.2,.8,.2,1) both}
+.splash-mark img{width:62px;height:62px;object-fit:contain}
+.splash b{font-size:18px;letter-spacing:4px}.splash span{font-size:10px;letter-spacing:6px;color:var(--muted)}
+.splash i{width:90px;height:3px;border-radius:9px;background:#24384b;overflow:hidden;position:relative;margin-top:18px}
+.splash i:after{content:"";position:absolute;inset:0 auto 0 0;width:40%;background:var(--cyan);border-radius:9px;animation:loading-line .8s ease-in-out infinite}
+.app-loading .shell,.app-loading .bottom-nav{opacity:0}
+.app-ready .shell,.app-ready .bottom-nav{opacity:1;transition:opacity .25s ease}
+.app-ready .splash{opacity:0;visibility:hidden;pointer-events:none}
+.bottom-nav{position:fixed;z-index:30;left:50%;bottom:calc(10px + var(--safe-bottom));transform:translateX(-50%);width:min(520px,calc(100% - 22px));display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:7px;background:#0d1a2bed;border:1px solid #31445c;border-radius:20px;box-shadow:0 12px 42px #0009;backdrop-filter:blur(18px)}
+.bottom-nav button{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:7px 2px;border:0;border-radius:13px;background:transparent;color:#8ea2ba;font-size:10px;font-weight:700}
+.bottom-nav button span{font-size:19px;line-height:1.1}
+.bottom-nav button.active{background:#55d2ca18;color:var(--cyan)}
+body{padding-bottom:calc(78px + var(--safe-bottom))}
+.support-section p{color:var(--muted);font-size:13px;line-height:1.7}
+.support-link{text-decoration:none}
+#reviews{scroll-margin-top:20px}
+.item,.section-card,.modal-card{box-shadow:0 12px 35px #0002}
+@keyframes rise-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes logo-pop{0%{opacity:0;transform:scale(.75) rotate(-8deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
+@keyframes loading-line{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+@media(max-width:650px){
+  .shell{padding-left:13px;padding-right:13px}
+  .topbar{padding-bottom:12px}
+  .brand img{width:40px;height:40px}
+  .balance-chip{max-width:145px;overflow:hidden;font-size:12px;padding-left:10px;gap:6px}
+  .hero{padding-top:32px}
+  .hero p{font-size:13px}
+  .section-card{margin-top:24px;border-radius:18px}
+  .modal{padding:0;align-items:flex-end}
+  .modal-card{width:100%;max-height:92dvh;border-radius:22px 22px 0 0;padding:25px 17px calc(22px + var(--safe-bottom))}
+  .order{align-items:flex-start}
+  .bottom-nav{bottom:calc(7px + var(--safe-bottom))}
+  body{padding-bottom:calc(92px + var(--safe-bottom))}
+}
+@media(max-width:360px){
+  .brand{gap:7px}.brand b{font-size:13px}.brand span{font-size:9px}
+  .balance-chip{max-width:118px}
+  .icon-button{width:40px;height:40px}
+  .hero h1{font-size:35px}
+  .bottom-nav button{font-size:9px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}

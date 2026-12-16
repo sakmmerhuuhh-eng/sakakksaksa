@@ -1,5 +1,5 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OWERPASS Admin</title>
-<link rel="stylesheet" href="/static/style.css?v=3"><style>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#080d17"><title>OWERPASS · Админ-панель</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="/static/style.css?v=4"><style>
 .admin{max-width:1000px;margin:auto;padding:20px 16px 60px}.panel{background:#101c2c;border:1px solid #22334a;border-radius:16px;padding:18px;margin:14px 0}
 .panel input,.panel textarea,.panel select{margin:5px 0 10px;width:100%}.panel label{display:block;color:#9eb1c8;font-size:12px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.row4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
@@ -14,10 +14,46 @@
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 6px;border-top:1px solid #28394d;text-align:left;vertical-align:top}th{color:#91a4ba;font-weight:600}
 pre{white-space:pre-wrap;background:#0a1320;border-radius:10px;padding:10px;font-size:12px;color:#bcd}
 @media(max-width:700px){.row2,.row3,.row4,.grid4{grid-template-columns:1fr 1fr}}
+
+.admin{width:min(100%,1120px);padding:max(16px,env(safe-area-inset-top)) 14px calc(36px + env(safe-area-inset-bottom))}
+.admin header{position:sticky;top:0;z-index:15;padding:10px 0;background:#080d17eF;backdrop-filter:blur(14px)}
+.panel{box-shadow:0 12px 32px #0002}
+.tabs{position:sticky;top:62px;z-index:14;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;padding:8px 0;background:#080d17ed;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:0 0 auto;min-height:42px}
+.panel input,.panel textarea,.panel select{min-height:44px;background:#0b1523;border:1px solid #2a405a;color:#f4f7fc;border-radius:11px;padding:10px 12px}
+.panel textarea{resize:vertical}
+.card{padding:14px 0}
+.card .acts button,.btn{min-height:42px}
+.table-wrap{max-width:100%;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #24384f;border-radius:12px}
+table{min-width:680px}
+#filters,#origins{gap:10px}
+#toast{position:fixed;z-index:80;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:calc(100vw - 28px);padding:12px 16px;background:#193149;border:1px solid #31516b;border-radius:13px;display:none}
+.admin .panel{animation:admin-in .35s ease both}
+@keyframes admin-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:700px){
+ .admin{padding-left:12px;padding-right:12px}
+ .row2,.row3,.row4,.grid4{grid-template-columns:1fr 1fr}
+ .panel{padding:14px;border-radius:15px}
+ .panel h2{font-size:18px}
+ .tabs{top:58px}
+ .tabs button{padding:10px 12px;font-size:12px}
+ .card{gap:10px}
+ .card .acts{width:100%}
+ .card .acts button{flex:1}
+}
+@media(max-width:430px){
+ .row2,.row3,.row4,.grid4{grid-template-columns:1fr}
+ .admin header img{width:40px!important;height:40px!important}
+ .stat{padding:12px}.stat b{font-size:19px}
+ .panel{margin:10px 0}
+ .tabs{margin:8px 0}
+}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style></head><body><main class="admin">
 <header style="display:flex;gap:12px;align-items:center"><img src="/static/logo.webp" style="width:44px;height:44px;border-radius:12px;background:#fff"><div><b>OWERPASS</b><br><span class="muted">ADMIN PANEL</span></div></header>
 
-<section class="panel" id="loginBox"><h2>Вход администратора</h2><label>ADMIN_SECRET</label><input id="secret" type="password" placeholder="Секретный ключ панели"><button class="btn main" id="login">Войти</button></section>
+<section class="panel" id="loginBox"><h2>Проверка доступа</h2><p class="muted" id="loginHint">Проверяем Telegram… Откройте эту страницу через кнопку «Админ-панель» в боте.</p><button class="btn main" id="login" type="button">Повторить проверку</button></section>
 
 <div id="app" style="display:none">
 <div class="tabs" id="tabs"></div>
@@ -58,6 +94,10 @@ pre{white-space:pre-wrap;background:#0a1320;border-radius:10px;padding:10px;font
 <div data-tab="orders" hidden><section class="panel"><h2>Заказы</h2><div style="overflow:auto" id="orders">Загрузка…</div></section></div>
 
 <!-- ПОЛЬЗОВАТЕЛИ -->
+<div data-tab="reviews" hidden>
+  <section class="panel"><h2>Отзывы покупателей</h2><p class="muted">Новые отзывы проверяются здесь. Одобренные публикуются в Telegram-канале отзывов.</p><div id="reviews">Загрузка…</div></section>
+</div>
+
 <div data-tab="users" hidden>
   <section class="panel"><h2>Начислить баланс вручную</h2><p class="muted">Например, если покупатель оплатил картой. Отрицательное число — списать.</p>
     <div class="row3"><div><label>Telegram ID</label><input id="b_uid" type="number"></div><div><label>Сумма</label><input id="b_amount" type="number" step="0.01"></div><div><label>&nbsp;</label><button class="btn main" id="b_go" style="width:100%">Применить</button></div></div></section>
@@ -74,25 +114,46 @@ pre{white-space:pre-wrap;background:#0a1320;border-radius:10px;padding:10px;font
   <div><label>Порог баланса LZT для напоминания</label><input id="threshold" type="number" min="0"></div>
   <div><label>Минимальное пополнение</label><input id="mintopup" type="number" min="1"></div></div>
   <label>Контакт поддержки (для пополнения картой), например @username</label><input id="support">
+  <label>Название способа оплаты картой</label><input id="cardLabel" placeholder="Оплата картой">
+  <label>Реквизиты карты / инструкции (можно несколько строк)</label><textarea id="cardDetails" rows="3" placeholder="Номер карты или инструкция по оплате"></textarea>
   <label class="chk"><input type="checkbox" id="autosync"> Автообновление товаров включено</label>
   <h3>Способы пополнения</h3><label class="chk"><input type="checkbox" id="pay_cryptobot"> CryptoBot (нужен CRYPTOBOT_TOKEN)</label><label class="chk"><input type="checkbox" id="pay_uk_card"> Карта (вручную через поддержку)</label>
   <button class="btn main" id="saveSettings">Сохранить настройки</button></section></div>
 </div></main><div id="toast"></div>
 <script>
-const $=id=>document.getElementById(id);let secret='';
+const $=id=>document.getElementById(id);
+const tg=window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+const initData=()=>tg?.initData||'';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(t){$('toast').textContent=t;$('toast').style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').style.display='none',3500)}
-async function api(url,opts={}){opts.headers={...(opts.headers||{}),'X-Admin-Secret':secret,'Content-Type':'application/json'};const r=await fetch(url,opts);let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw Error(d.detail||'Ошибка '+r.status);return d}
+async function api(url,opts={}){opts.headers={...(opts.headers||{}),'X-Telegram-Init-Data':initData(),'Content-Type':'application/json'};const r=await fetch(url,opts);let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw Error(d.detail||'Ошибка '+r.status);return d}
 const post=(u,b)=>api(u,{method:'POST',body:JSON.stringify(b||{})});
 let CUR='₴';const m=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' '+CUR;
 
 /* вкладки */
-const TABS=[['overview','Обзор'],['rules','Правила LZT'],['products','Товары'],['orders','Заказы'],['users','Пользователи'],['settings','Настройки']];
+const TABS=[['overview','Обзор'],['rules','Правила LZT'],['products','Товары'],['orders','Заказы'],['reviews','Отзывы'],['users','Пользователи'],['settings','Настройки']];
 $('tabs').innerHTML=TABS.map(([k,l])=>`<button data-t="${k}">${l}</button>`).join('');
-function tab(k){document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=e.dataset.tab!==k);document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===k));({overview:loadOverview,rules:loadRules,products:loadProducts,orders:loadOrders,users:loadUsers,settings:loadSettings})[k]()}
+function tab(k){document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=e.dataset.tab!==k);document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===k));({overview:loadOverview,rules:loadRules,products:loadProducts,orders:loadOrders,reviews:loadReviews,users:loadUsers,settings:loadSettings})[k]()}
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)};
 
-$('login').onclick=async()=>{secret=$('secret').value;try{await api('/api/admin/settings');$('loginBox').style.display='none';$('app').style.display='block';tab('overview')}catch(e){toast(e.message)}};
+async function bootAdmin(){
+  if(!initData()){
+    $('loginHint').textContent='Нет данных Telegram. Закройте страницу и откройте её кнопкой «⚙️ Админ-панель» в боте.';
+    return;
+  }
+  $('loginHint').textContent='Проверяем права администратора…';
+  try{
+    await api('/api/admin/settings');
+    $('loginBox').style.display='none';$('app').style.display='block';
+    tab('overview');
+  }catch(e){
+    $('loginHint').textContent=e.message;
+    toast(e.message);
+  }
+}
+$('login').onclick=bootAdmin;
+
 
 /* обзор */
 async function loadOverview(){
@@ -143,11 +204,25 @@ const ST={delivered:'<span class="ok">выдан</span>',review:'<span class="wa
 async function loadOrders(){const o=await api('/api/admin/orders');$('orders').innerHTML=`<table><tr><th>#</th><th>Дата</th><th>Товар</th><th>Покупатель</th><th>Цена</th><th>Закупка</th><th>Прибыль</th><th>Статус</th><th></th></tr>${o.map(x=>`<tr><td>${x.id}</td><td>${esc(x.created.replace('T',' '))}</td><td>${esc(x.name)}${x.error?`<br><span class="muted">${esc(x.error)}</span>`:''}</td><td>${x.user_id}</td><td>${m(x.price)}</td><td>${x.status==='delivered'?m(x.cost):'—'}</td><td>${x.status==='delivered'?'<b>'+m(x.profit)+'</b>':'—'}</td><td>${ST[x.status]||x.status}</td><td>${x.status==='review'?`<button class="btn" data-rc="${x.id}">Проверить</button> <button class="btn danger" data-rf="${x.id}">Вернуть деньги</button>`:''}</td></tr>`).join('')}</table>`}
 $('orders').onclick=async e=>{const a=e.target.closest('[data-rc]'),b=e.target.closest('[data-rf]');try{if(a){toast((await post(`/api/admin/orders/${a.dataset.rc}/recheck`)).message);loadOrders()}if(b&&confirm('Вернуть деньги покупателю? Убедитесь, что лот НЕ куплен на LZT.')){toast((await post(`/api/admin/orders/${b.dataset.rf}/refund`)).message);loadOrders()}}catch(err){toast(err.message)}};
 
+/* отзывы */
+async function loadReviews(){
+  const rows=await api('/api/admin/reviews');
+  $('reviews').innerHTML=rows.length?rows.map(r=>`<div class="card"><div style="min-width:0;flex:1"><b>#${r.id} · ${esc(r.name)} · ${'★'.repeat(r.rating)}</b><br><span class="muted">Telegram ID: ${r.user_id} · ${r.posted?'опубликован':r.approved?'одобрен':'ожидает модерации'}</span><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(r.text)}</p></div><div class="acts">${!r.posted?`<button class="btn main" data-review-approve="${r.id}">Опубликовать</button>`:''}<button class="btn danger" data-review-reject="${r.id}">Удалить</button></div></div>`).join(''):'<p class="muted">Отзывов пока нет.</p>';
+}
+$('reviews').onclick=async e=>{
+ const a=e.target.closest('[data-review-approve]'),d=e.target.closest('[data-review-reject]');
+ try{
+  if(a){const r=await post('/api/admin/reviews/'+a.dataset.reviewApprove+'/approve');toast(r.message);loadReviews()}
+  if(d&&confirm('Удалить этот отзыв?')){const r=await post('/api/admin/reviews/'+d.dataset.reviewReject+'/reject');toast(r.message);loadReviews()}
+ }catch(err){toast(err.message)}
+};
+
 /* пользователи */
 async function loadUsers(){const u=await api('/api/admin/users');$('users').innerHTML=`<table><tr><th>ID</th><th>Имя</th><th>Username</th><th>Баланс</th></tr>${u.map(x=>`<tr><td>${x.user_id}</td><td>${esc(x.first_name)}</td><td>${x.username?'@'+esc(x.username):''}</td><td>${m(x.balance)}</td></tr>`).join('')}</table>`}
 $('b_go').onclick=async()=>{try{const r=await post('/api/admin/balance',{user_id:$('b_uid').value,amount:$('b_amount').value});toast('Новый баланс: '+r.balance);loadUsers()}catch(e){toast(e.message)}};
 
 /* настройки */
-async function loadSettings(){const s=await api('/api/admin/settings');CUR=s.currency||CUR;$('margin').value=s.margin_percent??30;$('fx').value=s.fx_rate??1;$('minprofit').value=s.min_profit_percent??0;$('syncmin').value=s.sync_minutes??5;$('threshold').value=s.supplier_threshold??1000;$('mintopup').value=s.min_topup??10;$('support').value=s.support_contact||'';$('autosync').checked=s.auto_sync!=='false';$('pay_cryptobot').checked=s.pay_cryptobot!=='false';$('pay_uk_card').checked=s.pay_uk_card==='true'}
-$('saveSettings').onclick=async()=>{try{await post('/api/admin/settings',{margin_percent:$('margin').value,fx_rate:$('fx').value,min_profit_percent:$('minprofit').value,sync_minutes:$('syncmin').value,supplier_threshold:$('threshold').value,min_topup:$('mintopup').value,support_contact:$('support').value,auto_sync:$('autosync').checked,pay_cryptobot:$('pay_cryptobot').checked,pay_uk_card:$('pay_uk_card').checked});toast('Настройки сохранены, цены пересчитаны')}catch(e){toast(e.message)}};
+async function loadSettings(){const s=await api('/api/admin/settings');CUR=s.currency||CUR;$('margin').value=s.margin_percent??30;$('fx').value=s.fx_rate??1;$('minprofit').value=s.min_profit_percent??0;$('syncmin').value=s.sync_minutes??5;$('threshold').value=s.supplier_threshold??1000;$('mintopup').value=s.min_topup??10;$('support').value=s.support_contact||'';$('cardLabel').value=s.card_label||'Оплата картой';$('cardDetails').value=s.card_details||'';$('autosync').checked=s.auto_sync!=='false';$('pay_cryptobot').checked=s.pay_cryptobot!=='false';$('pay_uk_card').checked=s.pay_uk_card==='true'}
+$('saveSettings').onclick=async()=>{try{await post('/api/admin/settings',{margin_percent:$('margin').value,fx_rate:$('fx').value,min_profit_percent:$('minprofit').value,sync_minutes:$('syncmin').value,supplier_threshold:$('threshold').value,min_topup:$('mintopup').value,support_contact:$('support').value,card_label:$('cardLabel').value,card_details:$('cardDetails').value,auto_sync:$('autosync').checked,pay_cryptobot:$('pay_cryptobot').checked,pay_uk_card:$('pay_uk_card').checked});toast('Настройки сохранены, цены пересчитаны')}catch(e){toast(e.message)}};
+bootAdmin();
 </script></body></html>
