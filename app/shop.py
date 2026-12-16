@@ -1,0 +1,272 @@
+"""Покупка: списание с баланса -> автозакупка на LZT -> выдача данных. Возврат при сбое."""
+import asyncio
+import json
+from collections import defaultdict
+
+from sqlalchemy import func, select, update
+
+from . import config
+from .db import Order, Product, SessionLocal, User, get_float, get_setting, set_setting, utcnow
+from .lzt import LztError, lzt
+from .runtime import esc, log, notify_admin, notify_user
+
+
+class ShopError(Exception):
+    def __init__(self, message: str, code: str = "error", status: int = 400):
+        super().__init__(message)
+        self.code, self.status = code, status
+
+
+_user_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+def cur() -> str:
+    return config.CURRENCY
+
+
+# ---------- данные для выдачи ----------
+def build_delivery(item: dict) -> str:
+    lines = []
+    ld = item.get("loginData") or item.get("login_data") or {}
+    if isinstance(ld, dict):
+        if ld.get("login"):
+            lines.append(f"Логин / номер: {ld['login']}")
+        if ld.get("password"):
+            lines.append(f"Пароль: {ld['password']}")
+        raw = ld.get("raw")
+        if raw and raw not in (ld.get("login"), f"{ld.get('login')}:{ld.get('password')}"):
+            lines.append(f"Данные: {raw}")
+        if not lines and ld:
+            lines.append("Данные: " + json.dumps(ld, ensure_ascii=False))
+    elif ld:
+        lines.append(f"Данные: {ld}")
+    for key, label in (("telegram_phone", "Телефон"), ("telegram_id", "Telegram ID"),
+                       ("telegram_username", "Username")):
+        if item.get(key) and not any(label in l for l in lines):
+            lines.append(f"{label}: {item[key]}")
+    return "\n".join(lines)
+
+
+def extract_codes(obj) -> list[str]:
+    out: list[str] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == "code" and v not in (None, ""):
+                out.append(str(v))
+            else:
+                out += extract_codes(v)
+    elif isinstance(obj, list):
+        for x in obj:
+            out += extract_codes(x)
+    return out
+
+
+async def _deliver_messages(order: Order, delivery: str):
+    text = (f"✅ <b>Заказ #{order.id} выполнен</b>\n{esc(order.product_name)}\n\n"
+            f"<code>{esc(delivery)}</code>\n\n"
+            "Код для входа в Telegram запрашивайте в магазине: «Мои заказы» → «Получить код».")
+    await notify_user(order.user_id, text)
+
+
+async def _refund(order_id: int, reason: str, *, product_gone: bool, status: str = "refunded") -> bool:
+    """Возврат на баланс покупателя. Срабатывает один раз."""
+    async with SessionLocal() as db:
+        o = await db.get(Order, order_id)
+        res = await db.execute(update(Order).where(
+            Order.id == order_id, Order.status.in_(("processing", "review"))
+        ).values(status=status, error=reason[:500], updated_at=utcnow()))
+        if res.rowcount != 1:
+            return False
+        await db.execute(update(User).where(User.user_id == o.user_id)
+                         .values(balance=User.balance + o.price))
+        p = await db.get(Product, o.product_id)
+        if p:
+            p.reserved = False
+            if product_gone:
+                p.in_stock = False
+        await db.commit()
+        uid, price, name = o.user_id, o.price, o.product_name
+    await notify_user(uid, f"↩️ Заказ #{order_id} не выполнен: {esc(reason)}\n"
+                           f"<b>{price:g} {esc(cur())}</b> возвращены на баланс.")
+    return True
+
+
+# ---------- покупка ----------
+async def purchase(user_id: int, product_id: int) -> dict:
+    if not lzt.configured:
+        raise ShopError("Автозакупка не настроена", "config", 503)
+    async with _user_locks[user_id]:
+        return await _purchase(user_id, product_id)
+
+
+async def _purchase(user_id: int, product_id: int) -> dict:
+    # ---- фаза 1: резерв лота и списание баланса (атомарно) ----
+    async with SessionLocal() as db:
+        p = await db.get(Product, product_id)
+        if not p or p.source != "lzt" or not p.lzt_item_id:
+            raise ShopError("Этот товар нельзя купить автоматически", "not_buyable")
+        price = float(p.price)
+        r = await db.execute(update(Product).where(
+            Product.id == product_id, Product.active == True, Product.in_stock == True,  # noqa: E712
+            Product.sold == False, Product.reserved == False,  # noqa: E712
+        ).values(reserved=True))
+        if r.rowcount != 1:
+            await db.rollback()
+            raise ShopError("Аккаунт уже недоступен — выберите другой", "unavailable", 409)
+        r = await db.execute(update(User).where(User.user_id == user_id, User.balance >= price)
+                             .values(balance=User.balance - price))
+        if r.rowcount != 1:
+            await db.rollback()
+            raise ShopError("Недостаточно средств на балансе", "balance", 402)
+        order = Order(user_id=user_id, product_id=p.id, product_name=p.name, lzt_item_id=p.lzt_item_id,
+                      price=price, status="processing", created_at=utcnow(), updated_at=utcnow())
+        db.add(order)
+        await db.commit()
+        oid, lzt_id, name = order.id, p.lzt_item_id, p.name
+        fx = await get_float(db, "fx_rate", 1.0) or 1.0
+        min_profit = await get_float(db, "min_profit_percent", 0.0)
+
+    # ---- фаза 2: проверка лота и покупка на LZT ----
+    try:
+        item = await lzt.get_item(lzt_id)
+        if item.get("item_state") not in (None, "active"):
+            raise LztError("лот уже продан", sold=True)
+        lzt_price = float(item["price"])
+        cost_now = lzt_price * fx
+        if price < cost_now * (1 + min_profit / 100.0):
+            # цена на LZT выросла — продавать в минус не будем; обновим цену в каталоге
+            async with SessionLocal() as db:
+                pr = await db.get(Product, product_id)
+                if pr:
+                    pr.cost = round(cost_now, 4)
+                await db.commit()
+            raise LztError("цена на поставщике изменилась")
+        bal = await lzt.balance()
+        if bal is not None and bal < lzt_price:
+            await notify_admin(f"🚨 На балансе LZT не хватает средств: нужно {lzt_price:g}, есть {bal:g}. "
+                               "Пополните баланс — покупки сейчас возвращаются покупателям.")
+            raise LztError("временно нет возможности выполнить заказ, попробуйте позже")
+        bought = await lzt.fast_buy(lzt_id, lzt_price)
+    except LztError as e:
+        if e.ambiguous:
+            return await _to_review(oid, f"неоднозначный ответ LZT: {e}")
+        gone = e.sold
+        reason = "аккаунт уже продан" if gone else str(e)[:200] or "ошибка поставщика"
+        await _refund(oid, reason, product_gone=gone)
+        await notify_admin(f"⚠️ Заказ #{oid} ({esc(name)}) не выполнен: {esc(e)}. Деньги возвращены.")
+        raise ShopError(f"Не удалось купить: {reason}. Деньги возвращены на баланс.", "failed", 409)
+    except Exception as e:  # непредвиденное — безопаснее проверить вручную
+        log.exception("purchase crashed")
+        return await _to_review(oid, f"внутренняя ошибка: {e}")
+
+    # ---- фаза 3: выдача ----
+    delivery = build_delivery(bought) or "Данные не получены автоматически — администратор отправит их вручную."
+    paid_cost = round(float(bought.get("price", lzt_price)) * fx, 2)
+    async with SessionLocal() as db:
+        o = await db.get(Order, oid)
+        o.status, o.delivery, o.cost, o.updated_at = "delivered", delivery, paid_cost, utcnow()
+        pr = await db.get(Product, product_id)
+        if pr:
+            pr.sold, pr.in_stock, pr.reserved = True, False, False
+        await db.commit()
+        order_out = {"id": o.id, "status": o.status, "delivery": o.delivery, "name": o.product_name,
+                     "price": o.price}
+        profit = o.price - paid_cost
+        o_copy = o
+    await _deliver_messages(o_copy, delivery)
+    await notify_admin(f"🛒 Продажа #{oid}: {esc(name)}\nЦена: {price:g} {esc(cur())} · "
+                       f"закупка: {paid_cost:g} · прибыль: <b>{profit:g} {esc(cur())}</b>")
+    if "Данные не получены" in delivery:
+        await notify_admin(f"❗ Заказ #{oid}: LZT не вернул данные аккаунта в ответе. Проверьте покупку "
+                           f"(лот {lzt_id}) в кабинете LZT и отправьте данные покупателю.")
+    await _check_low_balance()
+    return order_out
+
+
+async def _to_review(oid: int, reason: str) -> dict:
+    async with SessionLocal() as db:
+        await db.execute(update(Order).where(Order.id == oid, Order.status == "processing")
+                         .values(status="review", error=reason[:500], updated_at=utcnow()))
+        await db.commit()
+        o = await db.get(Order, oid)
+    await notify_admin(f"❗ Заказ #{oid} требует проверки: {esc(reason)}\n"
+                       f"Деньги покупателя заморожены, лот зарезервирован.\n"
+                       f"/recheck {oid} — проверить, куплен ли лот · /refund {oid} — вернуть деньги")
+    await notify_user(o.user_id, f"⏳ Заказ #{oid} обрабатывается. Мы сообщим, как только он будет готов.")
+    return {"id": oid, "status": "review", "name": o.product_name, "price": o.price, "delivery": ""}
+
+
+async def _check_low_balance():
+    bal = await lzt.balance()
+    if bal is None:
+        return
+    async with SessionLocal() as db:
+        await set_setting(db, "supplier_balance", round(bal, 2))
+        thr = await get_float(db, "supplier_threshold", 1000.0)
+        await db.commit()
+    if bal < thr:
+        await notify_admin(f"⚠️ Баланс LZT: {bal:g} (порог {thr:g}). Пополните, чтобы автозакупка не останавливалась.")
+
+
+# ---------- ручное управление проблемными заказами ----------
+async def admin_refund(order_id: int) -> str:
+    ok = await _refund(order_id, "возврат администратором", product_gone=False)
+    return "Возврат выполнен." if ok else "Заказ не найден или уже обработан (возврат возможен только для статуса review)."
+
+
+async def admin_recheck(order_id: int) -> str:
+    async with SessionLocal() as db:
+        o = await db.get(Order, order_id)
+    if not o or o.status != "review":
+        return "Заказ не найден или не в статусе review."
+    try:
+        item = await lzt.get_item(o.lzt_item_id)
+    except LztError as e:
+        return f"Не удалось проверить: {e}"
+    delivery = build_delivery(item)
+    if not delivery:
+        return "Данные аккаунта недоступны — лот, похоже, НЕ куплен. Можно вернуть деньги: /refund %d" % order_id
+    async with SessionLocal() as db:
+        res = await db.execute(update(Order).where(Order.id == order_id, Order.status == "review").values(
+            status="delivered", delivery=delivery, cost=round(float(item.get("price", 0)) * (await get_float(db, "fx_rate", 1.0)), 2),
+            updated_at=utcnow()))
+        if res.rowcount != 1:
+            return "Заказ уже обработан."
+        p = await db.get(Product, o.product_id)
+        if p:
+            p.sold, p.in_stock, p.reserved = True, False, False
+        await db.commit()
+        o = await db.get(Order, order_id)
+    await _deliver_messages(o, delivery)
+    return "Лот куплен — данные отправлены покупателю."
+
+
+async def get_login_code(user_id: int, order_id: int) -> str:
+    async with SessionLocal() as db:
+        o = await db.get(Order, order_id)
+    if not o or o.user_id != user_id or o.status != "delivered":
+        raise ShopError("Заказ не найден", "not_found", 404)
+    try:
+        data = await lzt.telegram_code(o.lzt_item_id)
+    except LztError as e:
+        raise ShopError(f"Не удалось получить код: {e}", "failed", 502)
+    codes = extract_codes(data)
+    if not codes:
+        return "Код пока не пришёл. Запросите вход в Telegram и нажмите кнопку ещё раз."
+    return "Последний код: " + codes[0]
+
+
+# ---------- статистика ----------
+async def stats() -> dict:
+    async with SessionLocal() as db:
+        row = (await db.execute(select(func.count(Order.id), func.coalesce(func.sum(Order.price), 0),
+                                       func.coalesce(func.sum(Order.cost), 0))
+                                .where(Order.status == "delivered"))).one()
+        users = (await db.execute(select(func.count(User.user_id)))).scalar() or 0
+        held = (await db.execute(select(func.count(Order.id)).where(Order.status == "review"))).scalar() or 0
+        in_stock = (await db.execute(select(func.count(Product.id)).where(
+            Product.active == True, Product.in_stock == True, Product.sold == False))).scalar() or 0  # noqa: E712
+        liab = (await db.execute(select(func.coalesce(func.sum(User.balance), 0)))).scalar() or 0
+    return {"orders": row[0], "revenue": round(row[1], 2), "cost": round(row[2], 2),
+            "profit": round(row[1] - row[2], 2), "users": users, "review": held,
+            "products": in_stock, "user_balances": round(liab, 2)}

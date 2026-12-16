@@ -1,17 +1,153 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OWERPASS Admin</title><link rel="stylesheet" href="/static/style.css"><style>
-.admin{max-width:900px;margin:auto;padding:24px 18px}.panel{background:#101c2c;border:1px solid #22334a;border-radius:16px;padding:18px;margin:14px 0}.panel input,.panel textarea,.panel select{margin:5px 0 10px}.panel label{display:block;color:#9eb1c8;font-size:12px}.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.product{border-top:1px solid #28394d;padding:12px 0}.danger{background:#7c2d3b}.muted{color:#91a4ba;font-size:12px}@media(max-width:600px){.row2{grid-template-columns:1fr}}
-</style></head><body><main class="admin"><header><img src="/static/logo.webp"><div><b>OWERPASS</b><span>ADMIN PANEL</span></div></header><section class="panel"><h2>Вход администратора</h2><label>ADMIN_SECRET</label><input id="secret" placeholder="Секретный ключ панели"><button class="primary" id="login">Войти</button><p class="muted">Ключ задаётся в переменных Railway. Не передавайте его третьим лицам.</p></section><div id="app" style="display:none">
-<section class="panel"><h2>Настройки магазина</h2><div class="row2"><div><label>Наценка, %</label><input id="margin" type="number" min="0" max="500" value="0"></div><div><label>Баланс поставщика (вручную)</label><input id="balance" type="number" min="0"></div><div><label>Порог напоминания</label><input id="threshold" type="number" min="0" value="1000"></div></div><h3>Способы оплаты (переключатели интерфейса)</h3><label><input type="checkbox" id="pay_uk_card"> Украинская карта</label><label><input type="checkbox" id="pay_cryptobot"> CryptoBot</label><label><input type="checkbox" id="pay_xrocket"> xRocket</label><label><input type="checkbox" id="pay_stars"> Telegram Stars</label><button class="primary" id="saveSettings">Сохранить настройки</button><p class="muted">Включение метода здесь только сохраняет настройку. Для приёма платежей отдельно подключите официальный API и проверку webhook.</p></section>
-<section class="panel"><h2>Добавить / изменить товар</h2><input id="pid" type="hidden"><label>Название</label><input id="name" placeholder="Название товара"><div class="row2"><div><label>Категория</label><select id="category"><option>Виртуальные</option><option>Физические</option><option>Цифровые товары</option></select></div><div><label>Страна</label><input id="country" placeholder="Украина"></div><div><label>Цена</label><input id="price" type="number" min="0" step="0.01"></div><div><label>Активен</label><select id="active"><option value="true">Да</option><option value="false">Нет</option></select></div></div><label>Описание</label><textarea id="description" placeholder="Описание товара"></textarea><button class="primary" id="saveProduct">Сохранить товар</button></section>
-<section class="panel"><h2>Каталог</h2><div id="products">Загрузка…</div></section>
-</div></main><div id="toast"></div><script>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OWERPASS Admin</title>
+<link rel="stylesheet" href="/static/style.css?v=3"><style>
+.admin{max-width:1000px;margin:auto;padding:20px 16px 60px}.panel{background:#101c2c;border:1px solid #22334a;border-radius:16px;padding:18px;margin:14px 0}
+.panel input,.panel textarea,.panel select{margin:5px 0 10px;width:100%}.panel label{display:block;color:#9eb1c8;font-size:12px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.row4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.muted{color:#91a4ba;font-size:12px;line-height:1.5}.danger{background:#7c2d3b!important}button{cursor:pointer}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.tabs button{border:1px solid #22334a;background:#101c2c;color:#cfe;border-radius:12px;padding:10px 16px;font-weight:700}.tabs button.on{background:linear-gradient(135deg,#55d2ca,#477be2);color:#06101c;border:0}
+.card{border-top:1px solid #28394d;padding:12px 0;display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.card .acts{display:flex;gap:8px;flex-wrap:wrap}.card button,.panel>button,.btn{border:1px solid #2c4262;background:#16273d;color:#fff;border-radius:10px;padding:9px 14px;font-weight:700}
+.btn.main{background:linear-gradient(135deg,#55d2ca,#477be2);color:#06101c;border:0}
+.stat{background:#0c1626;border:1px solid #22334a;border-radius:14px;padding:14px}.stat b{display:block;font-size:22px;margin-top:4px}.stat span{color:#91a4ba;font-size:12px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.chk{display:flex!important;gap:8px;align-items:center;margin:4px 0}.chk input{width:auto!important;margin:0!important}
+.pill{font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px;background:#16273d;margin-left:6px}.ok{color:#55d2ca}.bad{color:#f08a8a}.warn{color:#f4c56a}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 6px;border-top:1px solid #28394d;text-align:left;vertical-align:top}th{color:#91a4ba;font-weight:600}
+pre{white-space:pre-wrap;background:#0a1320;border-radius:10px;padding:10px;font-size:12px;color:#bcd}
+@media(max-width:700px){.row2,.row3,.row4,.grid4{grid-template-columns:1fr 1fr}}
+</style></head><body><main class="admin">
+<header style="display:flex;gap:12px;align-items:center"><img src="/static/logo.webp" style="width:44px;height:44px;border-radius:12px;background:#fff"><div><b>OWERPASS</b><br><span class="muted">ADMIN PANEL</span></div></header>
+
+<section class="panel" id="loginBox"><h2>Вход администратора</h2><label>ADMIN_SECRET</label><input id="secret" type="password" placeholder="Секретный ключ панели"><button class="btn main" id="login">Войти</button></section>
+
+<div id="app" style="display:none">
+<div class="tabs" id="tabs"></div>
+
+<!-- ОБЗОР -->
+<div data-tab="overview">
+  <section class="panel"><h2>Обзор</h2><div class="grid4" id="stats"></div></section>
+  <section class="panel"><h2>Связь с LZT</h2><div id="lztStatus" class="muted">Загрузка…</div>
+    <div style="margin-top:10px"><button class="btn main" id="syncNow">Обновить товары с LZT сейчас</button></div><pre id="syncLog" style="display:none"></pre></section>
+</div>
+
+<!-- ПРАВИЛА -->
+<div data-tab="rules" hidden>
+  <section class="panel"><h2>Что и по каким фильтрам закупать на LZT</h2>
+    <p class="muted">Бот сам тянет лоты с LZT по этим фильтрам, показывает их в магазине с вашей наценкой и покупает при заказе. Одно правило = одна категория в магазине. Украденные аккаунты (brute / phishing / stealer) исключаются всегда.</p>
+    <div id="rulesList">Загрузка…</div></section>
+  <section class="panel"><h2 id="ruleTitle">Новое правило</h2><input id="r_id" type="hidden">
+    <div class="row3"><div><label>Название (категория в магазине)</label><input id="r_name" placeholder="Например: Украина Premium"></div>
+    <div><label>Наценка % (пусто = общая)</label><input id="r_margin" type="number" step="0.1" placeholder="по умолчанию"></div>
+    <div><label>Максимум лотов в каталоге</label><input id="r_max" type="number" min="1" max="500" value="40"></div></div>
+    <label class="chk"><input type="checkbox" id="r_enabled" checked> Правило включено</label>
+    <h3>Фильтры поиска Telegram на LZT</h3><div class="row4" id="filters"></div>
+    <label>Происхождение (только безопасные варианты)</label><div class="row4" id="origins"></div>
+    <label>Дополнительные параметры (JSON, по документации LZT, необязательно)</label><textarea id="r_extra" rows="2" placeholder='{"min_gifts": 1}'></textarea>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn main" id="ruleSave">Сохранить правило</button><button class="btn" id="rulePreview">Проверить фильтры</button><button class="btn" id="ruleReset">Очистить форму</button></div>
+    <div id="previewOut" style="margin-top:12px"></div></section>
+</div>
+
+<!-- ТОВАРЫ -->
+<div data-tab="products" hidden>
+  <section class="panel"><h2>Каталог</h2><p class="muted">Автотовары из LZT можно только скрыть. Цену задают наценка и курс. Ручные товары показываются без кнопки «Купить».</p><div id="products">Загрузка…</div></section>
+  <section class="panel"><h2>Добавить ручной товар (без автовыдачи)</h2><input id="pid" type="hidden"><label>Название</label><input id="name">
+    <div class="row3"><div><label>Категория</label><input id="category" value="Цифровые товары"></div><div><label>Страна</label><input id="country" placeholder="Украина"></div><div><label>Цена</label><input id="price" type="number" min="0" step="0.01"></div></div>
+    <label>Описание</label><textarea id="description"></textarea><label class="chk"><input type="checkbox" id="active" checked> Активен</label><button class="btn main" id="saveProduct">Сохранить товар</button></section>
+</div>
+
+<!-- ЗАКАЗЫ -->
+<div data-tab="orders" hidden><section class="panel"><h2>Заказы</h2><div style="overflow:auto" id="orders">Загрузка…</div></section></div>
+
+<!-- ПОЛЬЗОВАТЕЛИ -->
+<div data-tab="users" hidden>
+  <section class="panel"><h2>Начислить баланс вручную</h2><p class="muted">Например, если покупатель оплатил картой. Отрицательное число — списать.</p>
+    <div class="row3"><div><label>Telegram ID</label><input id="b_uid" type="number"></div><div><label>Сумма</label><input id="b_amount" type="number" step="0.01"></div><div><label>&nbsp;</label><button class="btn main" id="b_go" style="width:100%">Применить</button></div></div></section>
+  <section class="panel"><h2>Пользователи (по балансу)</h2><div style="overflow:auto" id="users">Загрузка…</div></section>
+</div>
+
+<!-- НАСТРОЙКИ -->
+<div data-tab="settings" hidden><section class="panel"><h2>Настройки</h2>
+  <div class="row3"><div><label>Общая наценка, % (20–50 и т.д.)</label><input id="margin" type="number" step="0.1" min="0" max="500"></div>
+  <div><label>Курс LZT → валюта магазина (1 = без пересчёта)</label><input id="fx" type="number" step="0.0001" min="0"></div>
+  <div><label>Мин. прибыль при покупке, %</label><input id="minprofit" type="number" step="0.1" min="0"></div></div>
+  <p class="muted">Курс: если баланс LZT в рублях, а магазин в гривнах, укажите, сколько ₴ стоит 1 ₽ (например 0.45). Если на LZT цена выросла и прибыль стала ниже минимальной, покупка отменяется и деньги возвращаются покупателю.</p>
+  <div class="row3"><div><label>Автообновление товаров, минут</label><input id="syncmin" type="number" min="1" step="1"></div>
+  <div><label>Порог баланса LZT для напоминания</label><input id="threshold" type="number" min="0"></div>
+  <div><label>Минимальное пополнение</label><input id="mintopup" type="number" min="1"></div></div>
+  <label>Контакт поддержки (для пополнения картой), например @username</label><input id="support">
+  <label class="chk"><input type="checkbox" id="autosync"> Автообновление товаров включено</label>
+  <h3>Способы пополнения</h3><label class="chk"><input type="checkbox" id="pay_cryptobot"> CryptoBot (нужен CRYPTOBOT_TOKEN)</label><label class="chk"><input type="checkbox" id="pay_uk_card"> Карта (вручную через поддержку)</label>
+  <button class="btn main" id="saveSettings">Сохранить настройки</button></section></div>
+</div></main><div id="toast"></div>
+<script>
 const $=id=>document.getElementById(id);let secret='';
-function toast(t){$('toast').textContent=t;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',3000)}
-async function api(url,opts={}){opts.headers={...(opts.headers||{}),'X-Admin-Secret':secret,'Content-Type':'application/json'};let r=await fetch(url,opts);let d=await r.json();if(!r.ok)throw Error(d.detail||'Ошибка');return d}
-$('login').onclick=async()=>{secret=$('secret').value;try{await loadAll();$('app').style.display='block';toast('Вход выполнен')}catch(e){toast(e.message)}};
-async function loadAll(){const [ps,st]=await Promise.all([api('/api/admin/products'),api('/api/admin/settings')]);$('products').innerHTML=ps.map(p=>`<div class="product"><b>${p.name}</b> · ${p.price} · ${p.country} <span class="muted">${p.active?'активен':'скрыт'}</span><p>${p.description||''}</p><button onclick='edit(${JSON.stringify(p).replace(/'/g,"&#39;")})'>Изменить</button> <button class="danger" onclick="del(${p.id})">Удалить</button></div>`).join('')||'Товаров пока нет';$('margin').value=st.margin_percent||0;$('balance').value=st.supplier_balance||0;$('threshold').value=st.supplier_threshold||1000;['pay_uk_card','pay_cryptobot','pay_xrocket','pay_stars'].forEach(k=>$(k).checked=st[k]==='true')}
-window.edit=p=>{['id','name','category','country','price','description','active'].forEach(k=>$(k==='id'?'pid':k).value=p[k]);window.scrollTo(0,document.body.scrollHeight)};
-window.del=async id=>{if(!confirm('Удалить товар?'))return;try{await api('/api/admin/products/'+id,{method:'DELETE'});await loadAll()}catch(e){toast(e.message)}};
-$('saveProduct').onclick=async()=>{try{await api('/api/admin/products',{method:'POST',body:JSON.stringify({id:$('pid').value||null,name:$('name').value,category:$('category').value,country:$('country').value,price:$('price').value,description:$('description').value,active:$('active').value==='true'})});$('pid').value='';toast('Товар сохранён');await loadAll()}catch(e){toast(e.message)}};
-$('saveSettings').onclick=async()=>{try{const d={margin_percent:$('margin').value,supplier_balance:$('balance').value,supplier_threshold:$('threshold').value};['pay_uk_card','pay_cryptobot','pay_xrocket','pay_stars'].forEach(k=>d[k]=$(k).checked);await api('/api/admin/settings',{method:'POST',body:JSON.stringify(d)});toast('Настройки сохранены')}catch(e){toast(e.message)}};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t){$('toast').textContent=t;$('toast').style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').style.display='none',3500)}
+async function api(url,opts={}){opts.headers={...(opts.headers||{}),'X-Admin-Secret':secret,'Content-Type':'application/json'};const r=await fetch(url,opts);let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw Error(d.detail||'Ошибка '+r.status);return d}
+const post=(u,b)=>api(u,{method:'POST',body:JSON.stringify(b||{})});
+let CUR='₴';const m=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' '+CUR;
+
+/* вкладки */
+const TABS=[['overview','Обзор'],['rules','Правила LZT'],['products','Товары'],['orders','Заказы'],['users','Пользователи'],['settings','Настройки']];
+$('tabs').innerHTML=TABS.map(([k,l])=>`<button data-t="${k}">${l}</button>`).join('');
+function tab(k){document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=e.dataset.tab!==k);document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===k));({overview:loadOverview,rules:loadRules,products:loadProducts,orders:loadOrders,users:loadUsers,settings:loadSettings})[k]()}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)};
+
+$('login').onclick=async()=>{secret=$('secret').value;try{await api('/api/admin/settings');$('loginBox').style.display='none';$('app').style.display='block';tab('overview')}catch(e){toast(e.message)}};
+
+/* обзор */
+async function loadOverview(){
+  const [s,l,st]=await Promise.all([api('/api/admin/stats'),api('/api/admin/lzt/status'),api('/api/admin/settings')]);CUR=st.currency||CUR;
+  $('stats').innerHTML=[['Прибыль',m(s.profit)],['Выручка',m(s.revenue)],['Продаж',s.orders],['В наличии',s.products],['Пользователей',s.users],['Балансы покупателей',m(s.user_balances)],['Заказов на проверке',s.review],['Закупка',m(s.cost)]].map(([a,b])=>`<div class="stat"><span>${a}</span><b>${b}</b></div>`).join('');
+  $('lztStatus').innerHTML=l.configured?`Токен LZT: <b class="ok">подключён</b> · Баланс LZT: <b>${l.balance??'—'}</b> ${l.error?`<span class="bad">· ${esc(l.error)}</span>`:''}<br>Последняя синхронизация: ${esc(l.sync.last_run||'ещё не было')} · <span class="${l.sync.ok===false?'bad':'ok'}">${l.sync.ok===false?'с ошибками':'ок'}</span>`:'<b class="bad">LZT_TOKEN не задан</b> — добавьте токен в переменные окружения (Railway → Variables).';
+  if(l.sync.last_result){$('syncLog').style.display='block';$('syncLog').textContent=l.sync.last_result}}
+$('syncNow').onclick=async()=>{$('syncNow').disabled=true;toast('Синхронизация…');try{const r=await post('/api/admin/lzt/sync');toast(r.ok?'Готово':'Есть ошибки');loadOverview()}catch(e){toast(e.message)}finally{$('syncNow').disabled=false}};
+
+/* правила */
+const FIELDS=[['pmin','Цена от (в валюте LZT)','num'],['pmax','Цена до','num'],['country','Страны (коды через запятую: UA,RU)','list'],['not_country','Исключить страны','list'],
+['premium','Premium','sel',['','yes','no','nomatter']],['spam','Спам-блок','sel',['','no','yes','nomatter']],['password','Облачный пароль','sel',['','no','yes','nomatter']],['email','Привязана почта','sel',['','no','yes','nomatter']],
+['min_channels','Каналов от','num'],['min_chats','Чатов от','num'],['min_contacts','Контактов от','num'],['min_gifts','Подарков от','num'],['min_stars','Stars от','num'],
+['dig_min','Цифр в ID от (возраст аккаунта)','num'],['dig_max','Цифр в ID до','num'],['daybreak','Дней офлайн от','num'],['session_age','Возраст сессии','num'],['session_age_period','Период сессии','sel',['','day','month','year']],
+['birthday','Возраст аккаунта (дата рег.) X назад','num'],['birthday_period','Период','sel',['','day','month','year']],
+['order_by','Сортировка','sel',['','price_to_up','price_to_down','pdate_to_down','pdate_to_up']],['nsb','Не продавался ранее (nsb)','bool']];
+const ORIGINS=[['self_registration','Саморег'],['autoreg','Авторег'],['personal','Личный'],['resale','Перепродажа']];
+$('filters').innerHTML=FIELDS.map(([k,l,t,o])=>t==='sel'?`<div><label>${l}</label><select data-f="${k}">${o.map(x=>`<option value="${x}">${x||'—'}</option>`).join('')}</select></div>`:t==='bool'?`<label class="chk"><input type="checkbox" data-f="${k}"> ${l}</label>`:`<div><label>${l}</label><input data-f="${k}" ${t==='num'?'type="number"':''}></div>`).join('');
+$('origins').innerHTML=ORIGINS.map(([k,l])=>`<label class="chk"><input type="checkbox" data-o="${k}"> ${l}</label>`).join('');
+const KNOWN=new Set(FIELDS.map(f=>f[0]).concat(['origin']));
+function readForm(){const p={};FIELDS.forEach(([k,,t])=>{const el=document.querySelector(`[data-f="${k}"]`);if(t==='bool'){if(el.checked)p[k]=true;return}const v=el.value.trim();if(!v)return;p[k]=t==='num'?Number(v):t==='list'?v.split(',').map(x=>x.trim()).filter(Boolean):v});
+  const o=[...document.querySelectorAll('[data-o]:checked')].map(e=>e.dataset.o);if(o.length)p.origin=o;
+  const ex=$('r_extra').value.trim();if(ex){try{Object.assign(p,JSON.parse(ex))}catch(e){throw Error('Дополнительные параметры: неверный JSON')}}return p}
+function fillForm(r){$('r_id').value=r?r.id:'';$('ruleTitle').textContent=r?'Правило: '+r.name:'Новое правило';$('r_name').value=r?r.name:'';$('r_margin').value=r&&r.margin!=null?r.margin:'';$('r_max').value=r?r.max_items:40;$('r_enabled').checked=r?r.enabled:true;
+  const p=r?r.params:{};FIELDS.forEach(([k,,t])=>{const el=document.querySelector(`[data-f="${k}"]`);if(t==='bool')el.checked=!!p[k];else el.value=p[k]==null?'':Array.isArray(p[k])?p[k].join(','):p[k]});
+  document.querySelectorAll('[data-o]').forEach(e=>e.checked=(p.origin||[]).includes(e.dataset.o));
+  const extra={};Object.keys(p).forEach(k=>{if(!KNOWN.has(k)&&k!=='not_origin')extra[k]=p[k]});$('r_extra').value=Object.keys(extra).length?JSON.stringify(extra):'';$('previewOut').innerHTML=''}
+let RULES=[];
+async function loadRules(){RULES=await api('/api/admin/rules');$('rulesList').innerHTML=RULES.map(r=>`<div class="card"><div><b>${esc(r.name)}</b><span class="pill ${r.enabled?'ok':'warn'}">${r.enabled?'включено':'выкл'}</span><br><span class="muted">в наличии: ${r.in_stock} · наценка: ${r.margin!=null?r.margin+'%':'общая'} · макс. ${r.max_items}</span></div><div class="acts"><button data-edit="${r.id}">Изменить</button><button class="danger" data-del="${r.id}">Удалить</button></div></div>`).join('')||'<p class="muted">Правил пока нет — создайте первое ниже.</p>'}
+$('rulesList').onclick=async e=>{const ed=e.target.closest('[data-edit]'),dl=e.target.closest('[data-del]');if(ed){fillForm(RULES.find(r=>r.id==ed.dataset.edit));window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})}if(dl&&confirm('Удалить правило? Его товары исчезнут из каталога.')){await api('/api/admin/rules/'+dl.dataset.del,{method:'DELETE'});loadRules()}};
+const ruleBody=()=>({id:$('r_id').value||null,name:$('r_name').value,enabled:$('r_enabled').checked,margin:$('r_margin').value,max_items:$('r_max').value,params:readForm()});
+$('ruleSave').onclick=async()=>{try{await post('/api/admin/rules',ruleBody());toast('Сохранено, товары подгружаются…');fillForm(null);loadRules()}catch(e){toast(e.message)}};
+$('ruleReset').onclick=()=>fillForm(null);
+$('rulePreview').onclick=async()=>{try{$('previewOut').innerHTML='<p class="muted">Запрос к LZT…</p>';const b=ruleBody();const r=await post('/api/admin/rules/preview',{params:b.params,margin:b.margin});
+  $('previewOut').innerHTML=`<p><b>Найдено лотов: ${r.count}</b> (первая страница выдачи LZT)</p><table><tr><th>Страна</th><th>Описание</th><th>Закупка</th><th>Продажа</th></tr>${r.sample.map(s=>`<tr><td>${esc(s.country)}</td><td>${esc(s.description)}</td><td>${m(s.cost)}</td><td><b>${m(s.price)}</b></td></tr>`).join('')}</table><p class="muted">Поля, которые LZT вернул для лота: ${esc(r.raw_keys.join(', '))}</p>`}catch(e){$('previewOut').innerHTML=`<p class="bad">${esc(e.message)}</p>`}};
+
+/* товары */
+let PRODS=[];
+async function loadProducts(){PRODS=await api('/api/admin/products');$('products').innerHTML=PRODS.map(p=>`<div class="card"><div><b>${esc(p.name)}</b> · ${m(p.price)} ${p.source==='lzt'?`<span class="muted">(закупка ${m(p.cost)})</span>`:''} · ${esc(p.country)}<span class="pill">${p.source==='lzt'?'LZT':'ручной'}</span><span class="pill ${p.active&&p.in_stock&&!p.sold?'ok':'warn'}">${p.sold?'продан':!p.in_stock?'нет в наличии':p.active?'в продаже':'скрыт'}</span><br><span class="muted">${esc(p.category)} · ${esc(p.description||'')}</span></div><div class="acts"><button data-toggle="${p.id}">${p.active?'Скрыть':'Показать'}</button>${p.source==='manual'?`<button data-pedit="${p.id}">Изменить</button>`:''}<button class="danger" data-pdel="${p.id}">Удалить</button></div></div>`).join('')||'Товаров пока нет — добавьте правило LZT или ручной товар.'}
+$('products').onclick=async e=>{const t=e.target.closest('[data-toggle]'),ed=e.target.closest('[data-pedit]'),d=e.target.closest('[data-pdel]');
+  if(t){const p=PRODS.find(x=>x.id==t.dataset.toggle);await post('/api/admin/products',{...p,active:!p.active});loadProducts()}
+  if(ed){const p=PRODS.find(x=>x.id==ed.dataset.pedit);$('pid').value=p.id;['name','category','country','price','description'].forEach(k=>$(k).value=p[k]);$('active').checked=p.active;window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})}
+  if(d&&confirm('Удалить товар?')){await api('/api/admin/products/'+d.dataset.pdel,{method:'DELETE'});loadProducts()}};
+$('saveProduct').onclick=async()=>{try{await post('/api/admin/products',{id:$('pid').value||null,name:$('name').value,category:$('category').value,country:$('country').value,price:$('price').value,description:$('description').value,active:$('active').checked});$('pid').value='';toast('Сохранено');loadProducts()}catch(e){toast(e.message)}};
+
+/* заказы */
+const ST={delivered:'<span class="ok">выдан</span>',review:'<span class="warn">проверка</span>',processing:'в процессе',refunded:'<span class="muted">возврат</span>'};
+async function loadOrders(){const o=await api('/api/admin/orders');$('orders').innerHTML=`<table><tr><th>#</th><th>Дата</th><th>Товар</th><th>Покупатель</th><th>Цена</th><th>Закупка</th><th>Прибыль</th><th>Статус</th><th></th></tr>${o.map(x=>`<tr><td>${x.id}</td><td>${esc(x.created.replace('T',' '))}</td><td>${esc(x.name)}${x.error?`<br><span class="muted">${esc(x.error)}</span>`:''}</td><td>${x.user_id}</td><td>${m(x.price)}</td><td>${x.status==='delivered'?m(x.cost):'—'}</td><td>${x.status==='delivered'?'<b>'+m(x.profit)+'</b>':'—'}</td><td>${ST[x.status]||x.status}</td><td>${x.status==='review'?`<button class="btn" data-rc="${x.id}">Проверить</button> <button class="btn danger" data-rf="${x.id}">Вернуть деньги</button>`:''}</td></tr>`).join('')}</table>`}
+$('orders').onclick=async e=>{const a=e.target.closest('[data-rc]'),b=e.target.closest('[data-rf]');try{if(a){toast((await post(`/api/admin/orders/${a.dataset.rc}/recheck`)).message);loadOrders()}if(b&&confirm('Вернуть деньги покупателю? Убедитесь, что лот НЕ куплен на LZT.')){toast((await post(`/api/admin/orders/${b.dataset.rf}/refund`)).message);loadOrders()}}catch(err){toast(err.message)}};
+
+/* пользователи */
+async function loadUsers(){const u=await api('/api/admin/users');$('users').innerHTML=`<table><tr><th>ID</th><th>Имя</th><th>Username</th><th>Баланс</th></tr>${u.map(x=>`<tr><td>${x.user_id}</td><td>${esc(x.first_name)}</td><td>${x.username?'@'+esc(x.username):''}</td><td>${m(x.balance)}</td></tr>`).join('')}</table>`}
+$('b_go').onclick=async()=>{try{const r=await post('/api/admin/balance',{user_id:$('b_uid').value,amount:$('b_amount').value});toast('Новый баланс: '+r.balance);loadUsers()}catch(e){toast(e.message)}};
+
+/* настройки */
+async function loadSettings(){const s=await api('/api/admin/settings');CUR=s.currency||CUR;$('margin').value=s.margin_percent??30;$('fx').value=s.fx_rate??1;$('minprofit').value=s.min_profit_percent??0;$('syncmin').value=s.sync_minutes??5;$('threshold').value=s.supplier_threshold??1000;$('mintopup').value=s.min_topup??10;$('support').value=s.support_contact||'';$('autosync').checked=s.auto_sync!=='false';$('pay_cryptobot').checked=s.pay_cryptobot!=='false';$('pay_uk_card').checked=s.pay_uk_card==='true'}
+$('saveSettings').onclick=async()=>{try{await post('/api/admin/settings',{margin_percent:$('margin').value,fx_rate:$('fx').value,min_profit_percent:$('minprofit').value,sync_minutes:$('syncmin').value,supplier_threshold:$('threshold').value,min_topup:$('mintopup').value,support_contact:$('support').value,auto_sync:$('autosync').checked,pay_cryptobot:$('pay_cryptobot').checked,pay_uk_card:$('pay_uk_card').checked});toast('Настройки сохранены, цены пересчитаны')}catch(e){toast(e.message)}};
 </script></body></html>

@@ -1,59 +1,169 @@
 import os
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy import (BigInteger, Boolean, DateTime, Float, Integer, String, Text,
+                        inspect, select, text, update)
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from sqlalchemy import String, Integer, Float, Boolean, Text, BigInteger
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./owerpass.db")
 if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://","postgresql+asyncpg://",1)
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+asyncpg://", 1)
 elif DATABASE_URL.startswith("postgresql://"):
-    DATABASE_URL = DATABASE_URL.replace("postgresql://","postgresql+asyncpg://",1)
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
 
 engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
-class Base(DeclarativeBase): pass
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class Base(DeclarativeBase):
+    pass
+
 
 class Product(Base):
-    __tablename__="products"
-    id: Mapped[int]=mapped_column(Integer, primary_key=True)
-    name: Mapped[str]=mapped_column(String(120))
-    category: Mapped[str]=mapped_column(String(40), default="Цифровые товары")
-    country: Mapped[str]=mapped_column(String(60), default="—")
-    price: Mapped[float]=mapped_column(Float, default=0)
-    description: Mapped[str]=mapped_column(Text, default="")
-    active: Mapped[bool]=mapped_column(Boolean, default=True)
+    __tablename__ = "products"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    category: Mapped[str] = mapped_column(String(80), default="Цифровые товары")
+    country: Mapped[str] = mapped_column(String(60), default="—")
+    price: Mapped[float] = mapped_column(Float, default=0)
+    description: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # --- автозакупка LZT ---
+    source: Mapped[str] = mapped_column(String(16), default="manual")  # manual | lzt
+    lzt_item_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
+    rule_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    cost: Mapped[float] = mapped_column(Float, default=0)          # закупка, в валюте магазина
+    in_stock: Mapped[bool] = mapped_column(Boolean, default=True)  # лот ещё есть на LZT
+    reserved: Mapped[bool] = mapped_column(Boolean, default=False)  # идёт покупка
+    sold: Mapped[bool] = mapped_column(Boolean, default=False)
+    details: Mapped[str] = mapped_column(Text, default="")
+    last_seen: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
 
 class Review(Base):
-    __tablename__="reviews"
-    id: Mapped[int]=mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int]=mapped_column(BigInteger, default=0)
-    name: Mapped[str]=mapped_column(String(80))
-    text: Mapped[str]=mapped_column(Text)
-    rating: Mapped[int]=mapped_column(Integer, default=5)
-    approved: Mapped[bool]=mapped_column(Boolean, default=False)
-    posted: Mapped[bool]=mapped_column(Boolean, default=False)
+    __tablename__ = "reviews"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, default=0)
+    name: Mapped[str] = mapped_column(String(80))
+    text: Mapped[str] = mapped_column(Text)
+    rating: Mapped[int] = mapped_column(Integer, default=5)
+    approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    posted: Mapped[bool] = mapped_column(Boolean, default=False)
+
 
 class Setting(Base):
-    __tablename__="settings"
-    key: Mapped[str]=mapped_column(String(80), primary_key=True)
-    value: Mapped[str]=mapped_column(Text, default="")
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+
 
 class User(Base):
-    __tablename__="users"
-    user_id: Mapped[int]=mapped_column(BigInteger, primary_key=True)
-    username: Mapped[str]=mapped_column(String(80), default="")
-    first_name: Mapped[str]=mapped_column(String(80), default="")
+    __tablename__ = "users"
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    username: Mapped[str] = mapped_column(String(80), default="")
+    first_name: Mapped[str] = mapped_column(String(80), default="")
+    balance: Mapped[float] = mapped_column(Float, default=0)
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class LztRule(Base):
+    """Правило автоподгрузки: какие аккаунты брать с LZT и как их показывать."""
+    __tablename__ = "lzt_rules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))            # показывается как категория
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    category: Mapped[str] = mapped_column(String(40), default="telegram")  # раздел на LZT
+    params: Mapped[str] = mapped_column(Text, default="{}")  # JSON с фильтрами поиска LZT
+    margin: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # None = общая наценка
+    max_items: Mapped[int] = mapped_column(Integer, default=40)
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    product_id: Mapped[int] = mapped_column(Integer, default=0)
+    product_name: Mapped[str] = mapped_column(String(160), default="")
+    lzt_item_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    price: Mapped[float] = mapped_column(Float, default=0)   # списано с покупателя
+    cost: Mapped[float] = mapped_column(Float, default=0)    # реально заплачено на LZT
+    status: Mapped[str] = mapped_column(String(16), default="processing")
+    # processing | delivered | refunded | review
+    delivery: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class TopUp(Base):
+    __tablename__ = "topups"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    amount: Mapped[float] = mapped_column(Float, default=0)
+    provider: Mapped[str] = mapped_column(String(20), default="cryptobot")
+    invoice_id: Mapped[str] = mapped_column(String(40), default="")
+    pay_url: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | paid | expired
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+# ---------- настройки ----------
+async def get_setting(db, key: str, default: str = "") -> str:
+    s = await db.get(Setting, key)
+    return s.value if s and s.value != "" else default
+
+
+async def get_float(db, key: str, default: float) -> float:
+    try:
+        return float(await get_setting(db, key, str(default)))
+    except ValueError:
+        return default
+
+
+async def set_setting(db, key: str, value) -> None:
+    s = await db.get(Setting, key)
+    if s:
+        s.value = str(value)
+    else:
+        db.add(Setting(key=key, value=str(value)))
+
+
+# ---------- миграция: добавляем новые колонки в уже существующие таблицы ----------
+def _add_missing_columns(sync_conn):
+    insp = inspect(sync_conn)
+    for table in Base.metadata.sorted_tables:
+        if not insp.has_table(table.name):
+            continue
+        existing = {c["name"] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            if col.name in existing:
+                continue
+            ctype = col.type.compile(dialect=sync_conn.dialect)
+            sync_conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ctype}'))
+            default = col.default.arg if col.default is not None and col.default.is_scalar else None
+            if default is not None:
+                sync_conn.execute(
+                    text(f'UPDATE "{table.name}" SET "{col.name}" = :v WHERE "{col.name}" IS NULL'),
+                    {"v": default},
+                )
+
 
 async def init_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_add_missing_columns)
     async with SessionLocal() as db:
-        from sqlalchemy import select
-        count=(await db.execute(select(Product))).scalars().first()
-        if not count:
-            db.add_all([
-                Product(name="Демо-товар",category="Виртуальные",country="Украина",price=100,description="Пример карточки. Замените товар через админ-панель."),
-                Product(name="Премиум-пакет",category="Физические",country="Международные",price=250,description="Демонстрационная позиция каталога.")
-            ])
-            await db.commit()
+        # Заказы, которые были «в процессе» при перезапуске, переводим на ручную проверку:
+        # неизвестно, успела ли пройти покупка на LZT.
+        await db.execute(update(Order).where(Order.status == "processing").values(status="review"))
+        await db.execute(update(Product).where(Product.reserved == True, Product.source == "lzt")  # noqa: E712
+                         .values(reserved=False))
+        # демо-товаров больше нет: каталог наполняется из LZT
+        await db.commit()
