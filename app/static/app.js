@@ -113,9 +113,11 @@ let cats = [], slug = 'telegram', page = 1, seq = 0, searchTimer;
 const flag = c => /^[a-z]{2}$/.test(c || '') ? `<img class="flag" src="https://flagcdn.com/w40/${c}.png" alt="">` : '';
 // своя картинка раздела: положите app/static/art/<slug>.webp
 const BRAND_ICONS = {telegram:'telegram',steam:'steam',fortnite:'epicgames',mihoyo:'hoyoverse',riot:'riotgames',supercell:'supercell',chatgpt:'openai',discord:'discord',tiktok:'tiktok',instagram:'instagram',roblox:'roblox',minecraft:'minecraft',epicgames:'epicgames',ea:'ea',uplay:'ubisoft',socialclub:'rockstargames',battlenet:'battle.net',vpn:'protonvpn'};
+const BRAND_ICON_COLORS = {telegram:'229ED9',steam:'171A21',fortnite:'313131',riot:'D32936',supercell:'000000',chatgpt:'412991',discord:'5865F2',tiktok:'111111',instagram:'C13584',roblox:'111111',minecraft:'3C8527',epicgames:'313131',ea:'E53935',uplay:'F58220',socialclub:'D8A33E',battlenet:'148EFF',mihoyo:'00A3E0',vpn:'6D4AFF'};
 const art = c => {
   const icon = BRAND_ICONS[c.slug];
-  const src = icon ? `https://cdn.simpleicons.org/${encodeURIComponent(icon)}/ffffff` : '';
+  const iconColor = BRAND_ICON_COLORS[c.slug] || '263746';
+  const src = icon ? `https://cdn.simpleicons.org/${encodeURIComponent(icon)}/${iconColor}` : '';
   const safeColor = /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#397f9d';
   const words = String(c.title || c.slug || 'OS').replace(/[^a-zа-яё0-9 ]/gi,' ').trim().split(/\s+/).filter(Boolean);
   const initials = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || 'OS').slice(0,2)).toUpperCase();
