@@ -102,22 +102,31 @@ class LztClient:
 
     # ---------- чтение ----------
     async def me(self) -> dict:
-        st, data, raw = await self._request("GET", "/me", params={"_balance_refresh": str(time.time_ns())})
+        # /me is the authoritative profile endpoint. Do not send undocumented
+        # cache-busting query parameters: some API gateways may ignore or cache them.
+        st, data, raw = await self._request("GET", "/me")
         if st != 200 or not isinstance(data, dict):
             raise LztError(_errors_text(data, raw), st)
-        return data.get("user") or data
+        user = data.get("user")
+        if not isinstance(user, dict):
+            raise LztError("LZT /me вернул ответ без объекта user", st)
+        return user
+
+    @staticmethod
+    def profile_balance(user: dict) -> float | None:
+        value = user.get("balance")
+        if value is None:
+            return None
+        try:
+            result = float(value)
+            return result if result >= 0 else None
+        except (TypeError, ValueError):
+            return None
 
     async def balance(self) -> float | None:
         try:
-            u = await self.me()
-            value = u.get("balance")
-            # Some API responses wrap profile fields one level deeper.
-            if value is None and isinstance(u.get("user"), dict):
-                value = u["user"].get("balance")
-            if value is None:
-                return None
-            return float(value)
-        except (LztError, TypeError, ValueError):
+            return self.profile_balance(await self.me())
+        except LztError:
             return None
 
     async def search(self, category: str, params: dict) -> list[dict]:

@@ -477,31 +477,40 @@ async def save_settings(request: Request, x_admin_secret: str = Header(default="
 async def lzt_status(x_admin_secret: str = Header(default=""),
                       x_telegram_init_data: str = Header(default="")):
     require_admin(x_admin_secret, x_telegram_init_data)
+    checked = datetime.utcnow().isoformat(timespec="seconds") + "Z"
     out = {"configured": lzt.configured, "sync": sync.status, "balance": None,
-           "balance_currency": None, "error": None, "balance_source": "live",
-           "balance_checked_at": datetime.utcnow().isoformat(timespec="seconds") + "Z"}
+           "balance_currency": None, "account_id": None, "profile_keys": [],
+           "balance_fields": {}, "error": None, "balance_source": "GET /me user.balance",
+           "balance_checked_at": checked}
     if lzt.configured:
         try:
-            live_balance = await lzt.balance()
+            # Read /me exactly once. Previously this route called it twice, which
+            # could produce inconsistent diagnostics and needless API latency.
             user = await lzt.me()
+            live_balance = lzt.profile_balance(user)
             if live_balance is None:
-                raise LztError("LZT API не вернул актуальный баланс; сохранённое значение не показываем")
+                raise LztError("LZT /me не вернул числовое поле user.balance; старое значение не используется")
             out["balance"] = live_balance
             out["balance_currency"] = (user.get("currency") or user.get("currency_code")
                                         or user.get("balance_currency"))
-            # Keep the catalogue's purchase ceiling in sync with the fresh admin check.
-            try:
-                fresh = float(out["balance"])
-                market._bal.update(value=fresh, at=__import__("time").monotonic())
-                async with SessionLocal() as db:
-                    await set_setting(db, "supplier_balance", round(fresh, 2))
-                    await db.commit()
-            except (TypeError, ValueError):
-                pass
+            out["account_id"] = user.get("user_id") or user.get("id")
+            # Diagnostics help identify whether the token points to another LZT
+            # account or whether the profile exposes separate available/held values.
+            out["profile_keys"] = sorted(str(k) for k in user.keys())
+            for key in ("balance", "available_balance", "balance_available",
+                        "hold_balance", "balance_hold", "currency", "currency_code",
+                        "balance_currency", "user_id", "id"):
+                val = user.get(key)
+                if isinstance(val, (str, int, float, bool)) or val is None:
+                    if key in user:
+                        out["balance_fields"][key] = val
+            market._bal.update(value=live_balance, at=__import__("time").monotonic())
+            async with SessionLocal() as db:
+                await set_setting(db, "supplier_balance", round(live_balance, 2))
+                await db.commit()
         except LztError as e:
             out["error"] = str(e)
     return out
-
 
 @app.post("/api/admin/lzt/sync")
 async def lzt_sync(x_admin_secret: str = Header(default=""),

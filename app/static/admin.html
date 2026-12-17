@@ -1,5 +1,5 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#080d17"><title>OWERPASS · Админ-панель</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="/static/style.css?v=6"><style>
+<link rel="stylesheet" href="/static/style.css?v=11"><style>
 .admin{max-width:1000px;margin:auto;padding:20px 16px 60px}.panel{background:#101c2c;border:1px solid #22334a;border-radius:16px;padding:18px;margin:14px 0}
 .panel input,.panel textarea,.panel select{margin:5px 0 10px;width:100%}.panel label{display:block;color:#9eb1c8;font-size:12px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.row4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
@@ -50,6 +50,33 @@ table{min-width:680px}
  .tabs{margin:8px 0}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* OWERPASS admin: restrained graphite theme, high contrast, no neon gradients */
+:root{color-scheme:dark;--bg:#14181d;--panel:#1c2229;--panel2:#222a32;--line:#343e49;--muted:#aeb8c2;--text:#edf1f4;--cyan:#9ab7ad;--blue:#718b9b}
+html,body{background:#14181d!important;color:#edf1f4!important}
+.admin{max-width:1080px}
+.admin header{background:rgba(20,24,29,.96)!important;border-bottom:1px solid #303943}
+.panel{background:#1c2229!important;border:1px solid #343e49!important;border-radius:14px!important;box-shadow:0 8px 24px rgba(0,0,0,.16)!important}
+.panel h2,.panel h3,.panel b,.admin header b{color:#edf1f4}
+.muted,.panel label,.stat span,th{color:#aeb8c2!important}
+.stat{background:#20272f!important;border:1px solid #39434e!important;border-radius:12px}
+.stat b{color:#f3f5f6!important;font-size:21px}
+.panel input,.panel textarea,.panel select{background:#151a20!important;border:1px solid #3a4550!important;color:#f1f4f6!important;box-shadow:none!important}
+.panel input::placeholder,.panel textarea::placeholder{color:#8996a2}
+.tabs{background:rgba(20,24,29,.97)!important}
+.tabs button{background:#20272f!important;border:1px solid #39434e!important;color:#dce2e7!important}
+.tabs button.on,.btn.main{background:#718f86!important;color:#101815!important;border:1px solid #718f86!important}
+.card{border-color:#343e49!important}
+.card button,.panel>button,.btn{background:#29323b!important;border:1px solid #46515d!important;color:#edf1f4!important}
+.card button:hover,.btn:hover{background:#35414b!important}
+.danger{background:#58383c!important;border-color:#815157!important}
+.pill{background:#303a44!important;color:#dce3e8!important}
+.ok{color:#a5c6b5!important}.bad{color:#e5a0a0!important}.warn{color:#e4c48d!important}
+td,th{border-color:#343e49!important;color:#dfe5e9}
+pre{background:#151a20!important;color:#cbd5dc!important;border:1px solid #343e49}
+#toast{background:#29343d!important;border:1px solid #4a5965!important;color:#f3f5f6!important}
+.admin details summary{cursor:pointer;color:#c8d2d9;font-size:12px}
+@media(prefers-reduced-motion:reduce){.admin .panel{animation:none!important}}
 </style></head><body><main class="admin">
 <header style="display:flex;gap:12px;align-items:center"><img src="/static/logo.webp" style="width:44px;height:44px;border-radius:12px;background:#fff"><div><b>OWERPASS</b><br><span class="muted">ADMIN PANEL</span></div></header>
 
@@ -170,7 +197,7 @@ async function loadOverview(){
   $('stats').innerHTML=[['Прибыль',m(s.profit)],['Выручка',m(s.revenue)],['Продаж',s.orders],['В наличии',s.products],['Пользователей',s.users],['Балансы покупателей',m(s.user_balances)],['Заказов на проверке',s.review],['Закупка',m(s.cost)]].map(([a,b])=>`<div class="stat"><span>${a}</span><b>${b}</b></div>`).join('');
   $('lztBalanceValue').textContent=l.configured&&!l.error&&l.balance!==null?`${Number(l.balance).toLocaleString('ru-RU',{maximumFractionDigits:2})}${l.balance_currency?' '+esc(l.balance_currency):''}`:'—';
   $('lztBalanceHint').textContent=l.error?'Не удалось получить свежий баланс LZT: '+l.error+' Старое значение не используется.':'Получено напрямую из LZT · '+(l.balance_checked_at||'сейчас')+'. Лимит закупки до наценки.';
-  $('lztStatus').innerHTML=l.configured?`Токен LZT: <b class="ok">подключён</b> ${l.error?`<span class="bad">· ${esc(l.error)}</span>`:''}<br>Последняя синхронизация: ${esc(l.sync.last_run||'ещё не было')} · <span class="${l.sync.ok===false?'bad':'ok'}">${l.sync.ok===false?'с ошибками':'ок'}</span>`:'<b class="bad">LZT_TOKEN не задан</b> — добавьте токен в переменные окружения (Railway → Variables).';
+  $('lztStatus').innerHTML=l.configured?`Токен LZT: <b class="ok">подключён</b>${l.account_id!=null?`<br>ID аккаунта LZT: <b>${esc(l.account_id)}</b>`:''}${l.balance_currency?`<br>Валюта профиля: <b>${esc(l.balance_currency)}</b>`:''}${l.error?`<br><span class="bad">${esc(l.error)}</span>`:''}<br>Проверено: ${esc(l.balance_checked_at||'—')}<br>Источник: <code>${esc(l.balance_source||'GET /me')}</code><br>Синхронизация каталога: ${esc(l.sync.last_run||'ещё не было')} · <span class="${l.sync.ok===false?'bad':'ok'}">${l.sync.ok===false?'с ошибками':'ок'}</span>${l.balance_fields?`<details style="margin-top:8px"><summary>Диагностика ответа LZT</summary><pre>${esc(JSON.stringify(l.balance_fields,null,2))}</pre><small class="muted">Поля профиля: ${esc((l.profile_keys||[]).join(', '))}</small></details>`:''}`:'<b class="bad">LZT_TOKEN не задан</b> — добавьте токен в переменные окружения (Railway → Variables).';
   if(l.sync.last_result){$('syncLog').style.display='block';$('syncLog').textContent=l.sync.last_result}}
 $('refreshLztBalance').onclick=async()=>{const b=$('refreshLztBalance');b.disabled=true;b.textContent='Проверяем…';try{await loadOverview();const hint=$('lztBalanceHint').textContent;toast(hint.startsWith('Не удалось')?'Не удалось получить свежий баланс':'Баланс LZT обновлён')}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Обновить баланс'}};
 $('syncNow').onclick=async()=>{$('syncNow').disabled=true;toast('Синхронизация…');try{const r=await post('/api/admin/lzt/sync');toast(r.ok?'Готово':'Есть ошибки');loadOverview()}catch(e){toast(e.message)}finally{$('syncNow').disabled=false}};
