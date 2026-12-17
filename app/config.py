@@ -26,6 +26,15 @@ CRYPTOBOT_TOKEN = os.getenv("CRYPTOBOT_TOKEN", "")
 CRYPTOBOT_BASE_URL = os.getenv("CRYPTOBOT_BASE_URL", "https://pay.crypt.bot/api").rstrip("/")
 CRYPTOBOT_FIAT = (os.getenv("CRYPTOBOT_FIAT") or CURRENCY_CODE).upper()
 
+# Дополнительные способы оплаты
+PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or WEBAPP_URL).rstrip("/")
+XROCKET_TOKEN = os.getenv("XROCKET_TOKEN", "")
+XROCKET_WEBHOOK_SECRET = os.getenv("XROCKET_WEBHOOK_SECRET", "")
+XROCKET_UAH_PER_USDT = float(os.getenv("XROCKET_UAH_PER_USDT", "40"))
+MONOBANK_TOKEN = os.getenv("MONOBANK_TOKEN", "")
+MONOBANK_PUBKEY_BASE64 = os.getenv("MONOBANK_PUBKEY_BASE64", "")
+
+
 # Происхождение аккаунтов, которые магазин не продаёт ни при каких настройках
 # (украденные / подобранные / фишинговые аккаунты).
 BANNED_ORIGINS = {"brute", "phishing", "stealer"}

@@ -57,6 +57,37 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
             pass
         await m.answer("Выберите раздел:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
+    @r.pre_checkout_query()
+    async def stars_pre_checkout(query):
+        try:
+            payload = str(query.invoice_payload or "")
+            tid = int(payload.split(":", 1)[1]) if payload.startswith("topup:") else 0
+            from .db import TopUp
+            async with SessionLocal() as db:
+                t = await db.get(TopUp, tid) if tid else None
+                valid = bool(t and t.provider == "stars" and t.status == "pending" and t.user_id == query.from_user.id and query.currency == "XTR" and int(t.invoice_id or 0) == int(query.total_amount))
+            await query.answer(ok=valid, error_message=None if valid else "Счёт недействителен или уже оплачен.")
+        except Exception:
+            await query.answer(ok=False, error_message="Не удалось проверить счёт. Создайте новый.")
+
+    @r.message(F.successful_payment)
+    async def stars_successful_payment(message: Message):
+        payment = message.successful_payment
+        payload = str(payment.invoice_payload or "")
+        if not payload.startswith("topup:"):
+            return
+        try: tid = int(payload.split(":", 1)[1])
+        except ValueError: return
+        from . import cryptobot
+        from .db import TopUp
+        async with SessionLocal() as db:
+            t = await db.get(TopUp, tid)
+            valid = bool(t and t.provider == "stars" and t.user_id == message.from_user.id and t.status == "pending" and payment.currency == "XTR" and int(t.invoice_id or 0) == int(payment.total_amount))
+        if valid:
+            await cryptobot.credit_topup(tid)
+        else:
+            await message.answer("Платёж получен, но счёт не найден. Напишите в поддержку и приложите квитанцию.")
+
     @r.callback_query(F.data=="check_sub")
     async def check_sub(c):
         try:

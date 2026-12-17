@@ -56,34 +56,43 @@ async function loadMe() {
 function openTopup() {
   if (!initData()) return toast('Откройте магазин через Telegram-бота.');
   const min = cfg.min_topup || 10;
-  let html = `<h3>Пополнить баланс</h3><p>Баланс: <b>${money(me?.balance)}</b>. Минимум — ${money(min)}.</p>`;
-  if (cfg.crypto_enabled) {
-    html += `<div class="quick">${[100, 250, 500, 1000].map(v => `<button type="button" data-amt="${v}">${v}</button>`).join('')}</div>
-      <input id="topupAmount" type="number" inputmode="decimal" min="${min}" placeholder="Сумма, ${esc(currency)}">
-      <button class="primary" id="topupGo" type="button">Оплатить через CryptoBot →</button>
-      <p>После оплаты баланс обновится автоматически (обычно за минуту).</p>`;
-  } else {
-    html += `<p>Автоматическое пополнение пока не подключено.</p>`;
-  }
-  if (cfg.card_enabled || !cfg.crypto_enabled) {
-    html += `<p>${esc(cfg.card_label || 'Пополнение картой')}: ${cfg.card_details ? `<b>${esc(cfg.card_details).replace(/\\n/g, '<br>')}</b>` : 'реквизиты уточняйте у администратора'}. После оплаты отправьте чек ${cfg.support_contact ? `в ${esc(cfg.support_contact)}` : 'администратору'} и укажите свой ID: <b>${esc(me?.id || '')}</b>.</p>`;
-  }
+  let html = `<h3>Пополнить баланс</h3><p>Баланс: <b>${money(me?.balance)}</b>. Минимум — ${money(min)}.</p>
+    <div class="quick">${[100,250,500,1000].map(v => `<button type="button" data-amt="${v}">${v}</button>`).join('')}</div>
+    <input id="topupAmount" type="number" inputmode="decimal" min="${min}" placeholder="Сумма, ${esc(currency)}">`;
+  const methods = [
+    ['cryptobot', cfg.crypto_enabled, 'CryptoBot'],
+    ['xrocket', cfg.xrocket_enabled, 'xRocket'],
+    ['monobank', cfg.monobank_enabled, 'Банковская карта (monobank)'],
+    ['stars', cfg.stars_enabled, 'Telegram Stars ⭐'],
+  ].filter(x => x[1]);
+  if (!methods.length) html += '<p>Автоматические способы оплаты пока не подключены.</p>';
+  for (const [id, enabled, title] of methods) html += `<button class="primary" type="button" id="pay_${id}">Оплатить через ${title} →</button>`;
+  html += `<p>После подтверждения платежа баланс зачислится автоматически.</p>`;
+  if (cfg.card_enabled) html += `<p>${esc(cfg.card_label || 'Пополнение картой')}: ${cfg.card_details ? `<b>${esc(cfg.card_details).replace(/\n/g, '<br>')}</b>` : 'реквизиты уточняйте у администратора'}. После оплаты отправьте чек ${cfg.support_contact ? `в ${esc(cfg.support_contact)}` : 'администратору'}.</p>`;
   openModal(html);
   document.querySelectorAll('[data-amt]').forEach(b => b.onclick = () => { $('topupAmount').value = b.dataset.amt; });
-  $('topupGo')?.addEventListener('click', async () => {
-    const amount = Number($('topupAmount').value);
+  async function pay(provider) {
+    const amount = Number($('topupAmount')?.value);
     if (!amount || amount < min) return toast(`Минимальная сумма — ${money(min)}`);
-    const btn = $('topupGo'); btn.disabled = true;
+    const btn = $(`pay_${provider}`); if (btn) btn.disabled = true;
     try {
-      const d = await api('/api/topup', {method: 'POST', body: JSON.stringify({amount})});
-      closeModal();
-      if (tg?.openTelegramLink && d.url.startsWith('https://t.me/')) tg.openTelegramLink(d.url);
-      else if (tg?.openLink) tg.openLink(d.url); else window.open(d.url, '_blank');
-      waitForBalance(me?.balance || 0);
-    } catch (e) { toast(e.message); btn.disabled = false; }
-  });
+      const before = me?.balance || 0;
+      if (provider === 'stars') {
+        const rate = Number(cfg.stars_rate || 1);
+        const stars = Math.ceil(amount / rate);
+        await api('/api/topup/stars', {method:'POST', body:JSON.stringify({stars})});
+        closeModal(); toast(`Счёт на ${stars} ⭐ отправлен в чат с ботом.`);
+      } else {
+        const d = await api('/api/topup', {method:'POST', body:JSON.stringify({amount, provider})});
+        closeModal();
+        if (tg?.openTelegramLink && d.url.startsWith('https://t.me/')) tg.openTelegramLink(d.url);
+        else if (tg?.openLink) tg.openLink(d.url); else window.open(d.url, '_blank');
+      }
+      waitForBalance(before);
+    } catch (e) { toast(e.message); if (btn) btn.disabled = false; }
+  }
+  for (const [id, enabled] of methods) $(`pay_${id}`).onclick = () => pay(id);
 }
-
 let balanceTimer;
 function waitForBalance(before) {   // после оплаты опрашиваем баланс до 10 минут
   clearInterval(balanceTimer); let n = 0;

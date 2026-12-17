@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import desc, func, select
 
-from . import catalog as market, config, cryptobot, runtime, shop, sync
+from . import catalog as market, config, cryptobot, monobank, xrocket, runtime, shop, sync
 from .bot import make_router, start_scheduler
 from .db import (LztRule, Order, Product, Review, SessionLocal, Setting, TopUp, User, get_float,
                  get_setting, init_db, set_setting, utcnow)
@@ -92,10 +92,17 @@ async def browse(slug: str, page: int = 1, q: str = "", country: str = "", sort:
 async def get_config():
     async with SessionLocal() as db:
         crypto_on = cryptobot.enabled() and (await get_setting(db, "pay_cryptobot", "true")) != "false"
+        xrocket_on = xrocket.enabled() and (await get_setting(db, "pay_xrocket", "false")) == "true"
+        mono_on = await monobank.enabled() and (await get_setting(db, "pay_monobank", "false")) == "true"
+        stars_on = (await get_setting(db, "pay_stars", "false")) == "true" and bot is not None
         return {
             "store": "OWERPASS STORE", "currency": config.CURRENCY,
             "reviews_url": "https://t.me/owerpass_repa",
             "crypto_enabled": crypto_on,
+            "xrocket_enabled": xrocket_on,
+            "monobank_enabled": mono_on,
+            "stars_enabled": stars_on,
+            "stars_rate": await get_float(db, "stars_rate", 1.0),
             "card_enabled": (await get_setting(db, "pay_uk_card", "false")) == "true",
             "support_contact": await get_setting(db, "support_contact", ""),
             "card_details": await get_setting(db, "card_details", ""),
@@ -143,23 +150,106 @@ async def me(request: Request):
 @app.post("/api/topup")
 async def topup(request: Request):
     user = await auth_user(request)
-    if not cryptobot.enabled():
-        raise HTTPException(503, "Пополнение через CryptoBot не подключено.")
     data = await request.json()
+    provider = str(data.get("provider") or "cryptobot").lower()
     try:
         amount = round(float(data.get("amount", 0)), 2)
     except (TypeError, ValueError):
         raise HTTPException(400, "Неверная сумма")
     async with SessionLocal() as db:
         minimum = await get_float(db, "min_topup", 10.0)
+        allowed = {
+            "cryptobot": cryptobot.enabled() and (await get_setting(db, "pay_cryptobot", "true")) != "false",
+            "xrocket": xrocket.enabled() and (await get_setting(db, "pay_xrocket", "false")) == "true",
+            "monobank": await monobank.enabled() and (await get_setting(db, "pay_monobank", "false")) == "true",
+        }
+    if provider not in allowed or not allowed[provider]:
+        raise HTTPException(503, "Этот способ оплаты не подключён.")
     if amount < minimum or amount > 100000:
         raise HTTPException(400, f"Сумма пополнения: от {minimum:g} {config.CURRENCY}")
     try:
-        res = await cryptobot.create_topup(user["id"], amount)
+        creator = {"cryptobot": cryptobot.create_topup, "xrocket": xrocket.create_topup,
+                   "monobank": monobank.create_topup}[provider]
+        res = await creator(user["id"], amount)
     except Exception as e:
-        runtime.log.warning("create invoice failed: %s", e)
-        raise HTTPException(502, "Не удалось создать счёт в CryptoBot. Попробуйте позже.")
+        runtime.log.warning("%s invoice creation failed: %s", provider, e)
+        raise HTTPException(502, "Не удалось создать счёт. Проверьте настройки платёжного провайдера.")
     return {"ok": True, "url": res["url"]}
+
+
+@app.post("/api/topup/stars")
+async def topup_stars(request: Request):
+    user = await auth_user(request)
+    if not bot:
+        raise HTTPException(503, "Telegram Stars недоступны: бот не настроен.")
+    data = await request.json()
+    try: stars = int(data.get("stars", 0))
+    except (TypeError, ValueError): raise HTTPException(400, "Неверное количество Stars")
+    async with SessionLocal() as db:
+        if (await get_setting(db, "pay_stars", "false")) != "true":
+            raise HTTPException(503, "Оплата Telegram Stars отключена.")
+        rate = await get_float(db, "stars_rate", 1.0)
+        minimum = await get_float(db, "min_topup", 10.0)
+    amount = round(stars * rate, 2)
+    if stars < 1 or stars > 100000 or amount < minimum:
+        raise HTTPException(400, f"Минимум {minimum:g} {config.CURRENCY}.")
+    from aiogram.types import LabeledPrice
+    async with SessionLocal() as db:
+        t = TopUp(user_id=user["id"], amount=amount, provider="stars", status="pending", created_at=utcnow())
+        db.add(t); await db.flush(); t.invoice_id = str(stars); await db.commit(); tid = t.id
+    try:
+        await bot.send_invoice(chat_id=user["id"], title="Пополнение OWERPASS STORE",
+            description=f"Зачисление {amount:g} {config.CURRENCY} на баланс магазина",
+            payload=f"topup:{tid}", provider_token="", currency="XTR", prices=[LabeledPrice(label="Пополнение баланса", amount=stars)])
+    except Exception as e:
+        async with SessionLocal() as db:
+            t = await db.get(TopUp, tid)
+            if t: t.status = "expired"; await db.commit()
+        runtime.log.warning("Stars invoice failed: %s", e)
+        raise HTTPException(502, "Не удалось отправить счёт в Telegram.")
+    return {"ok": True, "sent": True}
+
+
+@app.post("/webhooks/xrocket")
+async def xrocket_webhook(request: Request):
+    import hashlib, hmac, time
+    raw = await request.body()
+    signature = request.headers.get("Signature", "")
+    timestamp = request.headers.get("Signature-Timestamp", "")
+    version = request.headers.get("Signature-Version", "")
+    if not config.XROCKET_WEBHOOK_SECRET or version != "v1" or not signature or not timestamp:
+        raise HTTPException(401, "Invalid signature")
+    try: fresh = abs(time.time() * 1000 - int(timestamp)) <= 300000
+    except ValueError: fresh = False
+    expected = hmac.new(config.XROCKET_WEBHOOK_SECRET.encode(), timestamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
+    if not fresh or not hmac.compare_digest(expected, signature):
+        raise HTTPException(401, "Invalid signature")
+    event = json.loads(raw)
+    data = event.get("data") or {}; inv = data.get("invoice") or {}; payment = data.get("payment") or {}
+    if event.get("type") == "invoice" and data.get("event") == "payment_status_changed" and payment.get("status") == "paid":
+        try: tid = int(inv.get("clientInvoiceId") or (inv.get("callback") or {}).get("payload", {}).get("topup_id"))
+        except (TypeError, ValueError): return {"ok": True}
+        async with SessionLocal() as db:
+            t = await db.get(TopUp, tid)
+            if t and t.provider == "xrocket" and t.status == "pending":
+                await cryptobot.credit_topup(tid)
+    return {"ok": True}
+
+
+@app.post("/webhooks/monobank")
+async def monobank_webhook(request: Request):
+    raw = await request.body()
+    if not await monobank.verify_webhook(raw, request.headers.get("X-Sign", "")):
+        raise HTTPException(401, "Invalid signature")
+    data = json.loads(raw)
+    if data.get("status") == "success":
+        try: tid = int(data.get("reference", ""))
+        except (TypeError, ValueError): return {"ok": True}
+        async with SessionLocal() as db:
+            t = await db.get(TopUp, tid)
+            if t and t.provider == "monobank" and t.status == "pending" and int(data.get("amount", 0)) >= int(round(t.amount * 100)):
+                await cryptobot.credit_topup(tid)
+    return {"ok": True}
 
 
 @app.post("/api/buy")
@@ -258,7 +348,7 @@ async def admin_page():
 
 SETTING_KEYS = {
     "margin_percent", "fx_rate", "min_profit_percent", "sync_minutes", "auto_sync", "min_topup",
-    "supplier_threshold", "support_contact", "card_details", "card_label", "pay_uk_card", "pay_cryptobot", "pay_xrocket", "pay_stars",
+    "supplier_threshold", "support_contact", "card_details", "card_label", "pay_uk_card", "pay_cryptobot", "pay_xrocket", "pay_stars", "pay_monobank", "stars_rate", "xrocket_uah_per_usdt",
 }
 
 
@@ -270,6 +360,7 @@ async def admin_settings(x_admin_secret: str = Header(default=""),
         rows = (await db.execute(select(Setting))).scalars().all()
         d = {x.key: x.value for x in rows}
     d.update(lzt_configured=lzt.configured, cryptobot_configured=cryptobot.enabled(),
+             xrocket_configured=xrocket.enabled(), monobank_configured=bool(config.MONOBANK_TOKEN),
              currency=config.CURRENCY, sync=sync.status)
     return d
 
@@ -286,7 +377,7 @@ async def save_settings(request: Request, x_admin_secret: str = Header(default="
             if isinstance(value, bool):
                 value = "true" if value else "false"
             if key in {"margin_percent", "fx_rate", "min_profit_percent", "sync_minutes", "min_topup",
-                       "supplier_threshold"}:
+                       "supplier_threshold", "stars_rate", "xrocket_uah_per_usdt"}:
                 try:
                     float(value)
                 except (TypeError, ValueError):
