@@ -1,5 +1,5 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#080d17"><title>OWERPASS · Админ-панель</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="/static/style.css?v=4"><style>
+<link rel="stylesheet" href="/static/style.css?v=6"><style>
 .admin{max-width:1000px;margin:auto;padding:20px 16px 60px}.panel{background:#101c2c;border:1px solid #22334a;border-radius:16px;padding:18px;margin:14px 0}
 .panel input,.panel textarea,.panel select{margin:5px 0 10px;width:100%}.panel label{display:block;color:#9eb1c8;font-size:12px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.row4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
@@ -104,6 +104,13 @@ table{min-width:680px}
   <section class="panel"><h2>Пользователи (по балансу)</h2><div style="overflow:auto" id="users">Загрузка…</div></section>
 </div>
 
+<!-- ПРОМОКОДЫ -->
+<div data-tab="promos" hidden><section class="panel"><h2>Создать промокод</h2>
+  <div class="row3"><div><label>Код</label><input id="promoCode" maxlength="40" placeholder="WELCOME10"></div><div><label>Скидка, % (1–90)</label><input id="promoDiscount" type="number" min="1" max="90" value="10"></div><div><label>Лимит активаций (0 = без лимита)</label><input id="promoLimit" type="number" min="0" value="0"></div></div>
+  <label>Действует до (необязательно)</label><input id="promoExpiry" type="datetime-local">
+  <button class="btn main" id="createPromo">Создать промокод</button></section>
+  <section class="panel"><h2>Существующие промокоды</h2><div id="promoList">Загрузка…</div></section></div>
+
 <!-- НАСТРОЙКИ -->
 <div data-tab="settings" hidden><section class="panel"><h2>Настройки</h2>
   <div class="row3"><div><label>Общая наценка, % (20–50 и т.д.)</label><input id="margin" type="number" step="0.1" min="0" max="500"></div>
@@ -132,9 +139,9 @@ const post=(u,b)=>api(u,{method:'POST',body:JSON.stringify(b||{})});
 let CUR='₴';const m=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' '+CUR;
 
 /* вкладки */
-const TABS=[['overview','Обзор'],['rules','Правила LZT'],['products','Товары'],['orders','Заказы'],['reviews','Отзывы'],['users','Пользователи'],['settings','Настройки']];
+const TABS=[['overview','Обзор'],['rules','Правила LZT'],['products','Товары'],['orders','Заказы'],['reviews','Отзывы'],['users','Пользователи'],['promos','Промокоды'],['settings','Настройки']];
 $('tabs').innerHTML=TABS.map(([k,l])=>`<button data-t="${k}">${l}</button>`).join('');
-function tab(k){document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=e.dataset.tab!==k);document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===k));({overview:loadOverview,rules:loadRules,products:loadProducts,orders:loadOrders,reviews:loadReviews,users:loadUsers,settings:loadSettings})[k]()}
+function tab(k){document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=e.dataset.tab!==k);document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===k));({overview:loadOverview,rules:loadRules,products:loadProducts,orders:loadOrders,reviews:loadReviews,users:loadUsers,settings:loadSettings,promos:loadPromos})[k]()}
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)};
 
 async function bootAdmin(){
@@ -224,5 +231,11 @@ $('b_go').onclick=async()=>{try{const r=await post('/api/admin/balance',{user_id
 /* настройки */
 async function loadSettings(){const s=await api('/api/admin/settings');CUR=s.currency||CUR;$('margin').value=s.margin_percent??30;$('fx').value=s.fx_rate??1;$('minprofit').value=s.min_profit_percent??0;$('syncmin').value=s.sync_minutes??5;$('threshold').value=s.supplier_threshold??1000;$('mintopup').value=s.min_topup??10;$('support').value=s.support_contact||'';$('cardLabel').value=s.card_label||'Оплата картой';$('cardDetails').value=s.card_details||'';$('autosync').checked=s.auto_sync!=='false';$('pay_cryptobot').checked=s.pay_cryptobot!=='false';$('pay_xrocket').checked=s.pay_xrocket==='true';$('pay_monobank').checked=s.pay_monobank==='true';$('pay_stars').checked=s.pay_stars==='true';$('starsRate').value=s.stars_rate??1;$('xrocketRate').value=s.xrocket_uah_per_usdt??40;$('pay_uk_card').checked=s.pay_uk_card==='true'}
 $('saveSettings').onclick=async()=>{try{await post('/api/admin/settings',{margin_percent:$('margin').value,fx_rate:$('fx').value,min_profit_percent:$('minprofit').value,sync_minutes:$('syncmin').value,supplier_threshold:$('threshold').value,min_topup:$('mintopup').value,support_contact:$('support').value,card_label:$('cardLabel').value,card_details:$('cardDetails').value,auto_sync:$('autosync').checked,pay_cryptobot:$('pay_cryptobot').checked,pay_xrocket:$('pay_xrocket').checked,pay_monobank:$('pay_monobank').checked,pay_stars:$('pay_stars').checked,stars_rate:$('starsRate').value,xrocket_uah_per_usdt:$('xrocketRate').value,pay_uk_card:$('pay_uk_card').checked});toast('Настройки сохранены, цены пересчитаны')}catch(e){toast(e.message)}};
+
+/* промокоды */
+async function loadPromos(){const rows=await api('/api/admin/promos');$('promoList').innerHTML=rows.length?`<table><tr><th>Код</th><th>Скидка</th><th>Использовано</th><th>Окончание</th><th>Статус</th><th></th></tr>${rows.map(p=>`<tr><td><b>${esc(p.code)}</b></td><td>${p.discount_percent}%</td><td>${p.uses}${p.max_uses?` / ${p.max_uses}`:' / ∞'}</td><td>${p.expires_at?esc(p.expires_at.replace('T',' ')):'—'}</td><td>${p.active?'активен':'отключён'}</td><td><button class="btn" data-promo-toggle="${p.id}">${p.active?'Отключить':'Включить'}</button></td></tr>`).join('')}</table>`:'<p class="muted">Промокодов пока нет.</p>'}
+$('createPromo').onclick=async()=>{try{await post('/api/admin/promos',{code:$('promoCode').value,discount_percent:$('promoDiscount').value,max_uses:$('promoLimit').value,expires_at:$('promoExpiry').value||null});$('promoCode').value='';$('promoExpiry').value='';toast('Промокод создан');loadPromos()}catch(e){toast(e.message)}};
+$('promoList').onclick=async e=>{const b=e.target.closest('[data-promo-toggle]');if(!b)return;try{await post('/api/admin/promos/'+b.dataset.promoToggle+'/toggle');loadPromos()}catch(err){toast(err.message)}};
+
 bootAdmin();
 </script></body></html>

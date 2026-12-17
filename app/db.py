@@ -116,6 +116,18 @@ class TopUp(Base):
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
+class PromoCode(Base):
+    __tablename__ = "promo_codes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    discount_percent: Mapped[float] = mapped_column(Float, default=0)
+    max_uses: Mapped[int] = mapped_column(Integer, default=0)  # 0 = unlimited
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
 # ---------- настройки ----------
 async def get_setting(db, key: str, default: str = "") -> str:
     s = await db.get(Setting, key)

@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import os
+from datetime import datetime
 from contextlib import asynccontextmanager
 
 from aiogram import Bot, Dispatcher
@@ -15,7 +16,7 @@ from sqlalchemy import desc, func, select
 
 from . import catalog as market, config, cryptobot, monobank, xrocket, runtime, shop, sync
 from .bot import make_router, start_scheduler
-from .db import (LztRule, Order, Product, Review, SessionLocal, Setting, TopUp, User, get_float,
+from .db import (LztRule, Order, Product, PromoCode, Review, SessionLocal, Setting, TopUp, User, get_float,
                  get_setting, init_db, set_setting, utcnow)
 from .lzt import LztError, lzt
 from .security import parse_init_user, verify_webapp_init_data
@@ -252,6 +253,20 @@ async def monobank_webhook(request: Request):
     return {"ok": True}
 
 
+@app.post("/api/promo/validate")
+async def validate_promo(request: Request):
+    user = await auth_user(request)
+    d = await request.json()
+    code = str(d.get("code") or "").strip().upper()[:40]
+    if not code: raise HTTPException(400, "Введите промокод.")
+    async with SessionLocal() as db:
+        p = (await db.execute(select(PromoCode).where(PromoCode.code == code))).scalars().first()
+        if not p or not p.active: raise HTTPException(400, "Промокод недействителен.")
+        if p.expires_at and p.expires_at <= utcnow(): raise HTTPException(400, "Срок действия промокода истёк.")
+        if p.max_uses and p.uses >= p.max_uses: raise HTTPException(400, "Лимит активаций исчерпан.")
+        return {"ok": True, "code": p.code, "discount_percent": p.discount_percent}
+
+
 @app.post("/api/buy")
 async def buy(request: Request):
     user = await auth_user(request)
@@ -261,10 +276,29 @@ async def buy(request: Request):
         pid = int(data.get("product_id"))
     except (TypeError, ValueError):
         raise HTTPException(400, "Неверный товар")
+    promo_code = str(data.get("promo_code") or "").strip().upper()[:40]
+    discount = 0.0
+    promo_id = None
+    if promo_code:
+        async with SessionLocal() as db:
+            promo = (await db.execute(select(PromoCode).where(PromoCode.code == promo_code))).scalars().first()
+            if not promo or not promo.active:
+                raise HTTPException(400, "Промокод не найден или отключён.")
+            if promo.expires_at and promo.expires_at <= utcnow():
+                raise HTTPException(400, "Срок действия промокода истёк.")
+            if promo.max_uses and promo.uses >= promo.max_uses:
+                raise HTTPException(400, "Лимит активаций промокода исчерпан.")
+            discount, promo_id = float(promo.discount_percent), promo.id
     try:
-        order = await shop.purchase(user["id"], pid)
+        order = await shop.purchase(user["id"], pid, discount)
     except shop.ShopError as e:
         raise HTTPException(e.status, str(e))
+    if promo_id and order.get("status") == "delivered":
+        async with SessionLocal() as db:
+            promo = await db.get(PromoCode, promo_id)
+            if promo:
+                promo.uses += 1
+                await db.commit()
     return {"ok": True, "order": order}
 
 
@@ -350,6 +384,48 @@ SETTING_KEYS = {
     "margin_percent", "fx_rate", "min_profit_percent", "sync_minutes", "auto_sync", "min_topup",
     "supplier_threshold", "support_contact", "card_details", "card_label", "pay_uk_card", "pay_cryptobot", "pay_xrocket", "pay_stars", "pay_monobank", "stars_rate", "xrocket_uah_per_usdt",
 }
+
+
+@app.get("/api/admin/promos")
+async def admin_promos(x_admin_secret: str = Header(default=""), x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
+    async with SessionLocal() as db:
+        rows = (await db.execute(select(PromoCode).order_by(PromoCode.id.desc()))).scalars().all()
+    return [{"id": p.id, "code": p.code, "discount_percent": p.discount_percent, "max_uses": p.max_uses,
+             "uses": p.uses, "active": p.active, "expires_at": p.expires_at.isoformat() if p.expires_at else ""} for p in rows]
+
+
+@app.post("/api/admin/promos")
+async def admin_promo_create(request: Request, x_admin_secret: str = Header(default=""), x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
+    d = await request.json()
+    code = str(d.get("code") or "").strip().upper()[:40]
+    try:
+        discount = float(d.get("discount_percent", 0)); max_uses = int(d.get("max_uses", 0) or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Проверьте скидку и лимит активаций.")
+    if not code or not code.replace("_", "").replace("-", "").isalnum() or not 1 <= discount <= 90 or max_uses < 0:
+        raise HTTPException(400, "Код: буквы/цифры, скидка 1–90%, лимит от 0.")
+    expires = None
+    if d.get("expires_at"):
+        try: expires = datetime.fromisoformat(str(d["expires_at"]))
+        except ValueError: raise HTTPException(400, "Неверная дата окончания.")
+    async with SessionLocal() as db:
+        if (await db.execute(select(PromoCode).where(PromoCode.code == code))).scalars().first():
+            raise HTTPException(409, "Такой промокод уже существует.")
+        p = PromoCode(code=code, discount_percent=discount, max_uses=max_uses, uses=0, active=True, expires_at=expires, created_at=utcnow())
+        db.add(p); await db.commit()
+    return {"ok": True}
+
+
+@app.post("/api/admin/promos/{promo_id}/toggle")
+async def admin_promo_toggle(promo_id: int, x_admin_secret: str = Header(default=""), x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
+    async with SessionLocal() as db:
+        p = await db.get(PromoCode, promo_id)
+        if not p: raise HTTPException(404, "Промокод не найден.")
+        p.active = not p.active; await db.commit()
+        return {"ok": True, "active": p.active}
 
 
 @app.get("/api/admin/settings")

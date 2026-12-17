@@ -95,20 +95,20 @@ async def _refund(order_id: int, reason: str, *, product_gone: bool, status: str
 
 
 # ---------- покупка ----------
-async def purchase(user_id: int, product_id: int) -> dict:
+async def purchase(user_id: int, product_id: int, discount_percent: float = 0) -> dict:
     if not lzt.configured:
         raise ShopError("Автозакупка не настроена", "config", 503)
     async with _user_locks[user_id]:
-        return await _purchase(user_id, product_id)
+        return await _purchase(user_id, product_id, discount_percent)
 
 
-async def _purchase(user_id: int, product_id: int) -> dict:
+async def _purchase(user_id: int, product_id: int, discount_percent: float = 0) -> dict:
     # ---- фаза 1: резерв лота и списание баланса (атомарно) ----
     async with SessionLocal() as db:
         p = await db.get(Product, product_id)
         if not p or p.source != "lzt" or not p.lzt_item_id:
             raise ShopError("Этот товар нельзя купить автоматически", "not_buyable")
-        price = float(p.price)
+        price = round(float(p.price) * (1 - max(0, min(90, discount_percent)) / 100), 2)
         r = await db.execute(update(Product).where(
             Product.id == product_id, Product.active == True, Product.in_stock == True,  # noqa: E712
             Product.sold == False, Product.reserved == False,  # noqa: E712

@@ -112,7 +112,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && me
 let cats = [], slug = 'telegram', page = 1, seq = 0, searchTimer;
 const flag = c => /^[a-z]{2}$/.test(c || '') ? `<img class="flag" src="https://flagcdn.com/w40/${c}.png" alt="">` : '';
 // своя картинка раздела: положите app/static/art/<slug>.webp
-const art = c => `<span class="art" style="--c:${c.color}"><i>${c.icon}</i><img src="/static/art/${c.slug}.webp" alt="" onerror="this.remove()"></span>`;
+const BRAND_ICONS = {telegram:'telegram',steam:'steam',fortnite:'epicgames',mihoyo:'hoyoverse',riot:'riotgames',supercell:'supercell',chatgpt:'openai',discord:'discord',tiktok:'tiktok',instagram:'instagram',roblox:'roblox',minecraft:'minecraft',epicgames:'epicgames',ea:'ea',uplay:'ubisoft',socialclub:'rockstargames',battlenet:'battle.net',vpn:'protonvpn'};
+const art = c => { const icon = BRAND_ICONS[c.slug]; const src = icon ? `https://cdn.simpleicons.org/${encodeURIComponent(icon)}/ffffff` : '/static/art/market-crystal.png'; return `<span class="art" style="--c:${c.color}"><img src="${src}" alt="" onerror="this.onerror=null;this.src='/static/art/market-crystal.png'"></span>`; };
 const skeleton = '<div class="item skeleton"></div>'.repeat(4);
 
 async function load(append = false) {
@@ -173,18 +174,23 @@ async function startBuy(id) {
     toast(`Не хватает ${money(p.price - me.balance)} — пополните баланс.`);
     return openTopup();
   }
-  if (!await confirmBox(`Купить «${p.name}» за ${money(p.price)}?`)) return;
-  const btn = document.querySelector(`[data-buy="${id}"]`);
-  if (btn) { btn.disabled = true; btn.textContent = 'Покупаем…'; }
-  openModal('<h3>Покупаем аккаунт…</h3><p>Это занимает до минуты. Не закрывайте окно.</p>');
-  try {
-    const d = await api('/api/buy', {method: 'POST', body: JSON.stringify({product_id: id})});
-    showOrder(d.order);
-  } catch (e) {
-    closeModal(); toast(e.message);
-  } finally {
-    await Promise.all([loadMe(), load()]);
-  }
+  openModal(`<div class="promo-checkout"><div class="eyebrow">ПОДТВЕРЖДЕНИЕ</div><h3>${esc(p.name)}</h3><p>Цена: <b>${money(p.price)}</b></p><label class="promo-label">Промокод</label><div class="promo-entry"><input id="promoInput" maxlength="40" placeholder="Введите промокод"><button type="button" id="promoApply">Применить</button></div><div id="promoStatus" class="promo-status"></div><div class="promo-total" id="promoTotal">К оплате: <b>${money(p.price)}</b></div><button class="primary" id="confirmPurchase" type="button">Подтвердить покупку →</button></div>`);
+  let promoCode = '', discount = 0;
+  $('promoApply').onclick = async () => {
+    const code = $('promoInput').value.trim().toUpperCase(); if (!code) return toast('Введите промокод.');
+    $('promoApply').disabled = true;
+    try { const v = await api('/api/promo/validate', {method:'POST', body:JSON.stringify({code})}); promoCode = v.code; discount = Number(v.discount_percent); $('promoStatus').textContent = `Промокод применён: −${discount}%`; $('promoStatus').className='promo-status ok'; $('promoTotal').innerHTML = `К оплате: <b>${money(p.price*(1-discount/100))}</b>`; }
+    catch(e) { promoCode=''; discount=0; $('promoStatus').textContent=e.message; $('promoStatus').className='promo-status bad'; $('promoTotal').innerHTML=`К оплате: <b>${money(p.price)}</b>`; }
+    finally { $('promoApply').disabled=false; }
+  };
+  $('confirmPurchase').onclick = async () => {
+    const btn = document.querySelector(`[data-buy="${id}"]`); if (btn) {btn.disabled=true;btn.textContent='Покупаем…';}
+    $('confirmPurchase').disabled=true; $('confirmPurchase').textContent='Покупаем…';
+    $('promoInput').disabled=true; $('promoApply').disabled=true;
+    try { const d = await api('/api/buy', {method:'POST', body:JSON.stringify({product_id:id,promo_code:promoCode})}); showOrder(d.order); }
+    catch(e) { closeModal(); toast(e.message); }
+    finally { await Promise.all([loadMe(), load()]); }
+  };
 }
 
 function showOrder(o) {
