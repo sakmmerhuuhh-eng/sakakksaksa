@@ -19,7 +19,7 @@ CURRENCY_CODE = (os.getenv("CURRENCY_CODE") or _ISO.get(CURRENCY, "USD")).upper(
 
 # LOLZTEAM Market
 LZT_TOKEN = os.getenv("LZT_TOKEN", "")
-LZT_BASE_URL = os.getenv("LZT_BASE_URL", "https://prod-api.lzt.market").rstrip("/")
+LZT_BASE_URL = os.getenv("LZT_BASE_URL", "https://api.lzt.market").rstrip("/")
 
 # CryptoBot (Crypto Pay API)
 CRYPTOBOT_TOKEN = os.getenv("CRYPTOBOT_TOKEN", "")

@@ -136,7 +136,7 @@ tg?.ready(); tg?.expand();
 const initData=()=>tg?.initData||'';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(t){$('toast').textContent=t;$('toast').style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').style.display='none',3500)}
-async function api(url,opts={}){opts.headers={...(opts.headers||{}),'X-Telegram-Init-Data':initData(),'Content-Type':'application/json'};const r=await fetch(url,opts);let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw Error(d.detail||'Ошибка '+r.status);return d}
+async function api(url,opts={}){opts.cache='no-store';opts.headers={...(opts.headers||{}),'X-Telegram-Init-Data':initData(),'Content-Type':'application/json'};const r=await fetch(url,opts);let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw Error(d.detail||'Ошибка '+r.status);return d}
 const post=(u,b)=>api(u,{method:'POST',body:JSON.stringify(b||{})});
 let CUR='₴';const m=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' '+CUR;
 
@@ -168,11 +168,11 @@ $('login').onclick=bootAdmin;
 async function loadOverview(){
   const [s,l,st]=await Promise.all([api('/api/admin/stats'),api('/api/admin/lzt/status'),api('/api/admin/settings')]);CUR=st.currency||CUR;
   $('stats').innerHTML=[['Прибыль',m(s.profit)],['Выручка',m(s.revenue)],['Продаж',s.orders],['В наличии',s.products],['Пользователей',s.users],['Балансы покупателей',m(s.user_balances)],['Заказов на проверке',s.review],['Закупка',m(s.cost)]].map(([a,b])=>`<div class="stat"><span>${a}</span><b>${b}</b></div>`).join('');
-  $('lztBalanceValue').textContent=l.configured&&l.balance!==null?`${Number(l.balance).toLocaleString('ru-RU',{maximumFractionDigits:2})}${l.balance_currency?' '+esc(l.balance_currency):''}`:'—';
-  $('lztBalanceHint').textContent=l.error?'Не удалось обновить баланс. Каталог временно не показывает LZT-лоты, пока остаток не подтверждён.':'Лимит закупки по исходной цене LZT, до наценки магазина. Лоты дороже остатка не показываются.';
+  $('lztBalanceValue').textContent=l.configured&&!l.error&&l.balance!==null?`${Number(l.balance).toLocaleString('ru-RU',{maximumFractionDigits:2})}${l.balance_currency?' '+esc(l.balance_currency):''}`:'—';
+  $('lztBalanceHint').textContent=l.error?'Не удалось получить свежий баланс LZT: '+l.error+' Старое значение не используется.':'Получено напрямую из LZT · '+(l.balance_checked_at||'сейчас')+'. Лимит закупки до наценки.';
   $('lztStatus').innerHTML=l.configured?`Токен LZT: <b class="ok">подключён</b> ${l.error?`<span class="bad">· ${esc(l.error)}</span>`:''}<br>Последняя синхронизация: ${esc(l.sync.last_run||'ещё не было')} · <span class="${l.sync.ok===false?'bad':'ok'}">${l.sync.ok===false?'с ошибками':'ок'}</span>`:'<b class="bad">LZT_TOKEN не задан</b> — добавьте токен в переменные окружения (Railway → Variables).';
   if(l.sync.last_result){$('syncLog').style.display='block';$('syncLog').textContent=l.sync.last_result}}
-$('refreshLztBalance').onclick=async()=>{const b=$('refreshLztBalance');b.disabled=true;b.textContent='Проверяем…';try{await loadOverview();toast('Баланс LZT обновлён')}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Обновить баланс'}};
+$('refreshLztBalance').onclick=async()=>{const b=$('refreshLztBalance');b.disabled=true;b.textContent='Проверяем…';try{await loadOverview();const hint=$('lztBalanceHint').textContent;toast(hint.startsWith('Не удалось')?'Не удалось получить свежий баланс':'Баланс LZT обновлён')}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Обновить баланс'}};
 $('syncNow').onclick=async()=>{$('syncNow').disabled=true;toast('Синхронизация…');try{const r=await post('/api/admin/lzt/sync');toast(r.ok?'Готово':'Есть ошибки');loadOverview()}catch(e){toast(e.message)}finally{$('syncNow').disabled=false}};
 
 /* правила */

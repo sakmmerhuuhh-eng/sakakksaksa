@@ -75,7 +75,13 @@ class LztClient:
         if not self.configured:
             raise LztError("LZT_TOKEN не задан")
         await self._throttle(gap)
-        headers = {"Authorization": f"Bearer {config.LZT_TOKEN}", "Accept": "application/json"}
+        headers = {
+            "Authorization": f"Bearer {config.LZT_TOKEN}",
+            "Accept": "application/json",
+            # Do not let an intermediary reuse an old profile/balance response.
+            "Cache-Control": "no-cache, no-store, max-age=0",
+            "Pragma": "no-cache",
+        }
         try:
             # Reuse keep-alive connections: creating a new TLS client for every LZT
             # request added noticeable latency to every purchase.
@@ -96,7 +102,7 @@ class LztClient:
 
     # ---------- чтение ----------
     async def me(self) -> dict:
-        st, data, raw = await self._request("GET", "/me")
+        st, data, raw = await self._request("GET", "/me", params={"_balance_refresh": str(time.time_ns())})
         if st != 200 or not isinstance(data, dict):
             raise LztError(_errors_text(data, raw), st)
         return data.get("user") or data
@@ -104,8 +110,14 @@ class LztClient:
     async def balance(self) -> float | None:
         try:
             u = await self.me()
-            return float(u.get("balance"))
-        except Exception:
+            value = u.get("balance")
+            # Some API responses wrap profile fields one level deeper.
+            if value is None and isinstance(u.get("user"), dict):
+                value = u["user"].get("balance")
+            if value is None:
+                return None
+            return float(value)
+        except (LztError, TypeError, ValueError):
             return None
 
     async def search(self, category: str, params: dict) -> list[dict]:

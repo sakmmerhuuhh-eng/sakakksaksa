@@ -478,11 +478,15 @@ async def lzt_status(x_admin_secret: str = Header(default=""),
                       x_telegram_init_data: str = Header(default="")):
     require_admin(x_admin_secret, x_telegram_init_data)
     out = {"configured": lzt.configured, "sync": sync.status, "balance": None,
-           "balance_currency": None, "error": None}
+           "balance_currency": None, "error": None, "balance_source": "live",
+           "balance_checked_at": datetime.utcnow().isoformat(timespec="seconds") + "Z"}
     if lzt.configured:
         try:
+            live_balance = await lzt.balance()
             user = await lzt.me()
-            out["balance"] = user.get("balance")
+            if live_balance is None:
+                raise LztError("LZT API не вернул актуальный баланс; сохранённое значение не показываем")
+            out["balance"] = live_balance
             out["balance_currency"] = (user.get("currency") or user.get("currency_code")
                                         or user.get("balance_currency"))
             # Keep the catalogue's purchase ceiling in sync with the fresh admin check.
