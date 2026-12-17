@@ -157,3 +157,10 @@ body{padding-bottom:calc(var(--nav-h) + var(--nav-gap) + env(safe-area-inset-bot
  .bottom-nav button{font-size:9px}
 }
 @media(prefers-reduced-motion:reduce){.item,.hero,.section-card,.topbar{animation:none!important}}
+
+
+/* Center category and product artwork inside its tile (fix top-left anchoring). */
+.art{position:relative;display:grid;place-items:center}
+.art img{position:absolute;inset:auto;top:50%;left:50%;right:auto;bottom:auto;width:31px;height:31px;max-width:72%;max-height:72%;object-fit:contain;transform:translate(-50%,-50%);margin:0}
+.item>.art{float:none;align-self:flex-start;margin:0;flex:0 0 54px}
+@media(max-width:640px){.art img{width:26px;height:26px}.item>.art{flex-basis:50px}}
