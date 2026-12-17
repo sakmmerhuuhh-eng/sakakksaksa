@@ -1,7 +1,7 @@
 import asyncio, os
 from aiogram import Router, F, Bot
 from aiogram.filters import Command
-from aiogram.types import Message, KeyboardButton, ReplyKeyboardMarkup, WebAppInfo, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, KeyboardButton, ReplyKeyboardMarkup, WebAppInfo, InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardRemove, MenuButtonWebApp
 from sqlalchemy import select, func
 from . import config, shop, sync
 from .db import SessionLocal, User, Review, Setting, Product, get_float, set_setting, utcnow
@@ -11,7 +11,7 @@ from .runtime import esc
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "MaskYoY").lstrip("@").casefold()
 ADMIN_PANEL_URL = os.getenv(
     "ADMIN_PANEL_URL",
-    "https://sakakksaksa-production-45aa999e.up.railway.app/admin",
+    (os.getenv("WEBAPP_URL") or "https://sakakksaksa-production-45aa999e.up.railway.app").rstrip("/") + "/admin",
 )
 
 
@@ -43,21 +43,19 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
                 db.add(User(user_id=m.from_user.id,username=m.from_user.username or "",first_name=m.from_user.first_name or ""))
                 await db.commit()
         webapp_url = (os.getenv("WEBAPP_URL") or "https://sakakksaksa-production-45aa999e.up.railway.app").rstrip("/")
-        rows = [
-            [KeyboardButton(text="🛍 Открыть магазин", web_app=WebAppInfo(url=webapp_url))],
-            [KeyboardButton(text="⭐ Оставить отзыв", web_app=WebAppInfo(url=webapp_url + "/#reviews"))],
-            [KeyboardButton(text="💰 Мой баланс"), KeyboardButton(text="📦 Мои заказы")],
-            [KeyboardButton(text="🆘 Поддержка"), KeyboardButton(text="🆔 Мой ID")],
-        ]
+        # Кнопки клавиатуры не передают initData, поэтому Mini App открываем только inline-кнопками
+        await m.answer("✨ Добро пожаловать в <b>OWERPASS STORE</b>!", reply_markup=ReplyKeyboardRemove())
+        rows = [[InlineKeyboardButton(text="🛍 Открыть магазин", web_app=WebAppInfo(url=webapp_url))],
+                [InlineKeyboardButton(text="📦 Мои заказы", web_app=WebAppInfo(url=webapp_url + "/#orders")),
+                 InlineKeyboardButton(text="⭐ Отзыв", web_app=WebAppInfo(url=webapp_url + "/#reviews"))]]
         if is_admin(m, admin_id):
-            rows.append([KeyboardButton(text="⚙️ Админ-панель", web_app=WebAppInfo(url=ADMIN_PANEL_URL))])
-        kb = ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, input_field_placeholder="Выберите действие")
-        await m.answer(
-            "✨ Добро пожаловать в <b>OWERPASS STORE</b>!\\n"
-            "Каталог, покупки, баланс и отзывы — в одном месте.\\n"
-            "Выберите нужный раздел в меню ниже.",
-            reply_markup=kb,
-        )
+            rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", web_app=WebAppInfo(url=ADMIN_PANEL_URL))])
+        try:
+            await bot.set_chat_menu_button(chat_id=m.chat.id, menu_button=MenuButtonWebApp(
+                text="Магазин", web_app=WebAppInfo(url=webapp_url)))
+        except Exception:
+            pass
+        await m.answer("Выберите раздел:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
     @r.callback_query(F.data=="check_sub")
     async def check_sub(c):
@@ -97,7 +95,7 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
             return await m.answer("Покупок пока нет. Загляните в каталог 🛍")
         labels = {"delivered": "Выдан", "review": "Проверка", "processing": "В процессе", "refunded": "Возврат"}
         lines = [f"#{o.id} · {esc(o.product_name)} · {o.price:g} {esc(config.CURRENCY)} · {labels.get(o.status, o.status)}" for o in rows]
-        await m.answer("📦 <b>Ваши последние заказы</b>\\n" + "\\n".join(lines))
+        await m.answer("📦 <b>Ваши последние заказы</b>\n" + "\n".join(lines))
 
     @r.message(F.text == "🆘 Поддержка")
     async def support_user(m: Message):

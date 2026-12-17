@@ -36,8 +36,8 @@ async function api(url, opts = {}) {
 }
 
 /* ---------- модальное окно ---------- */
-function openModal(html) { $('modalBody').innerHTML = html; $('modal').hidden = false; }
-function closeModal() { $('modal').hidden = true; $('modalBody').innerHTML = ''; }
+function openModal(html) { $('modalBody').innerHTML = html; $('modal').hidden = false; tg?.BackButton?.show(); }
+function closeModal() { $('modal').hidden = true; $('modalBody').innerHTML = ''; tg?.BackButton?.hide(); }
 $('modalClose').onclick = closeModal;
 $('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
 
@@ -100,46 +100,48 @@ $('balanceBtn').onclick = openTopup;
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me) loadMe(); });
 
 /* ---------- каталог ---------- */
-async function load() {
-  const catalog = $('catalog'); $('refresh').disabled = true;
-  catalog.innerHTML = '<div class="state-card">Загружаем каталог…</div>';
+let cats = [], slug = 'telegram', page = 1, seq = 0, searchTimer;
+const flag = c => /^[a-z]{2}$/.test(c || '') ? `<img class="flag" src="https://flagcdn.com/w40/${c}.png" alt="">` : '';
+// своя картинка раздела: положите app/static/art/<slug>.webp
+const art = c => `<span class="art" style="--c:${c.color}"><i>${c.icon}</i><img src="/static/art/${c.slug}.webp" alt="" onerror="this.remove()"></span>`;
+const skeleton = '<div class="item skeleton"></div>'.repeat(4);
+
+async function load(append = false) {
+  const my = ++seq; page = append ? page + 1 : 1;
+  if (!append) { products = []; $('catalog').innerHTML = skeleton; }
+  $('more').hidden = true; $('count').textContent = '…';
   try {
-    const [catalogResponse, configResponse] = await Promise.all([
-      fetch('/api/catalog', {cache: 'no-store'}), fetch('/api/config', {cache: 'no-store'}).catch(() => null)]);
-    if (!catalogResponse.ok) throw Error(`Сервер каталога ответил: ${catalogResponse.status}`);
-    const data = await catalogResponse.json();
-    if (!Array.isArray(data)) throw Error('Сервер вернул каталог в неизвестном формате.');
-    products = data;
-    if (configResponse?.ok) { cfg = await configResponse.json(); currency = cfg.currency || currency; }
-    fillSelect('category', normalizeList(products.map(p => p.category)), 'Все категории');
-    fillSelect('country', normalizeList(products.map(p => p.country)), 'Все страны');
-    $('heroCount').textContent = products.length;
-    render();
-  } catch (error) {
-    console.error('Catalog load error:', error);
-    catalog.innerHTML = `<div class="state-card error">Не удалось загрузить каталог.<br>${esc(error.message)}<br><button class="primary" type="button" onclick="load()">Попробовать ещё раз</button></div>`;
-    $('count').textContent = ''; $('heroCount').textContent = '—';
-  } finally { $('refresh').disabled = false; }
+    if (!cats.length) {
+      const [c, k] = await Promise.all([api('/api/categories'), api('/api/config')]);
+      cats = c; cfg = k; currency = k.currency || currency;
+      $('cats').innerHTML = cats.map(x => `<button type="button" data-slug="${x.slug}">${art(x)}<b>${esc(x.title)}</b></button>`).join('');
+    }
+    $('cats').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.slug === slug));
+    $('country').closest('label').hidden = slug !== 'telegram';
+    const query = new URLSearchParams({page, q: $('search').value.trim(), country: $('country').value, sort: $('sort').value});
+    const d = await api(`/api/browse/${slug}?${query}`);
+    if (my !== seq) return;
+    products = products.concat(d.items); $('more').hidden = !d.has_next; render();
+  } catch (e) {
+    if (my !== seq) return;
+    $('count').textContent = '';
+    $('catalog').innerHTML = `<div class="state-card error">${esc(e.message)}<br><button class="primary" type="button" onclick="load()">Повторить</button></div>`;
+  }
 }
 
 function render() {
-  const q = $('search').value.trim().toLocaleLowerCase('ru'), cat = $('category').value, country = $('country').value;
-  const dir = $('sort').value === 'expensive' ? -1 : 1;
-  const list = products
-    .filter(p => (!q || [p.name, p.description, p.country, p.category].join(' ').toLocaleLowerCase('ru').includes(q))
-      && (!cat || p.category === cat) && (!country || p.country === country))
-    .sort((a, b) => dir * (a.price - b.price));
-  $('count').textContent = `${list.length} ${list.length === 1 ? 'товар' : list.length < 5 && list.length > 0 ? 'товара' : 'товаров'}`;
-  $('heroCount').textContent = products.length;
-  if (!list.length) {
-    $('catalog').innerHTML = `<div class="state-card">${products.length ? 'По выбранным фильтрам ничего не найдено. Попробуйте изменить запрос.' : 'Пока товаров нет — загляните позже.'}</div>`;
-    return;
-  }
-  $('catalog').innerHTML = list.map(p => `<article class="item"><div class="item-top"><span class="tag">${esc(p.category || 'Товар')}</span><span class="country-tag">${esc(p.country || '')}</span></div>
-    <h3>${esc(p.name)}</h3><p>${esc(p.description || 'Описание скоро появится.')}</p>
-    <div class="item-bottom"><div><span class="price-label">Стоимость</span><div class="price">${money(p.price)}</div></div>
-    ${p.buyable ? `<button class="buy-btn" type="button" data-buy="${p.id}">Купить</button>` : ''}</div></article>`).join('');
+  const c = cats.find(x => x.slug === slug);
+  $('count').textContent = `${products.length}`; $('heroCount').textContent = cats.length;
+  $('catalog').innerHTML = products.map((p, i) => `<article class="item" style="--d:${(i % 8) * 45}ms">${art(c)}
+    <div class="item-body"><h3>${flag(p.code)}${esc(p.name)}</h3><p>${esc(p.description)}</p>
+    <div class="item-bottom"><div class="price">${money(p.price)}</div><button class="buy-btn" type="button" data-buy="${p.id}">Купить</button></div></div></article>`).join('')
+    || '<div class="state-card">Сейчас здесь нет доступных товаров.</div>';
 }
+$('cats').addEventListener('click', e => {
+  const b = e.target.closest('[data-slug]'); if (!b) return;
+  slug = b.dataset.slug; tg?.HapticFeedback?.selectionChanged(); load();
+});
+$('more').addEventListener('click', () => load(true));
 
 /* ---------- покупка ---------- */
 $('catalog').addEventListener('click', e => {
@@ -183,10 +185,10 @@ function showOrder(o) {
   openModal(`<h3>Готово! Заказ #${o.id}</h3><p>${esc(o.name)}</p>
     <div class="secret-box" id="secretBox">${esc(o.delivery)}</div>
     <div class="row-btns"><button class="buy-btn ghost" id="copyBtn" type="button">Скопировать</button>
-    <button class="buy-btn" id="codeBtn" type="button">Получить код входа</button></div>
-    <p>Войдите в Telegram по номеру, затем нажмите «Получить код входа». Данные сохранены в разделе «Мои заказы».</p>`);
+    ${(o.category || 'telegram') === 'telegram' ? '<button class="buy-btn" id="codeBtn" type="button">Получить код входа</button>' : ''}</div>
+    <p>Данные сохранены в разделе «Мои заказы».</p>`);
   $('copyBtn').onclick = () => { navigator.clipboard?.writeText(o.delivery).then(() => toast('Скопировано')).catch(() => toast('Выделите и скопируйте вручную')); };
-  $('codeBtn').onclick = () => getCode(o.id);
+  if ($('codeBtn')) $('codeBtn').onclick = () => getCode(o.id);
 }
 
 async function getCode(orderId) {
@@ -212,7 +214,9 @@ $('orders').addEventListener('click', e => {
 });
 
 /* ---------- остальное ---------- */
-['search', 'category', 'country', 'sort'].forEach(id => $(id).addEventListener(id === 'search' ? 'input' : 'change', render));
+$('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(load, 600); });
+['country', 'sort'].forEach(id => $(id).addEventListener('change', () => load()));
+$('country').innerHTML = '<option value="">Все страны</option>' + 'UA:Украина,RU:Россия,KZ:Казахстан,BY:Беларусь,US:США,GB:Великобритания,DE:Германия,PL:Польша,TR:Турция,IN:Индия,ID:Индонезия'.split(',').map(x => x.split(':')).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 $('refresh').addEventListener('click', () => { load(); loadMe(); });
 $('stars').addEventListener('click', event => {
   const button = event.target.closest('button[data-rating]'); if (!button) return;
@@ -231,7 +235,7 @@ $('sendReview').addEventListener('click', async () => {
   } catch (error) { toast(error.message); } finally { button.disabled = false; }
 });
 
-load().then(loadMe);
+load(); loadMe();
 
 
 /* ---------- мобильная навигация ---------- */
@@ -253,8 +257,10 @@ $('bottomNav')?.addEventListener('click', event => {
   const button = event.target.closest('[data-page]');
   if (button) showPage(button.dataset.page);
 });
-if (location.hash === '#reviews') showPage('reviews');
-else showPage('catalog');
+showPage(location.hash.slice(1).split('&')[0]);
+tg?.setHeaderColor?.('#080d17'); tg?.setBackgroundColor?.('#080d17'); tg?.setBottomBarColor?.('#080d17');
+tg?.disableVerticalSwipes?.(); tg?.BackButton?.onClick(closeModal);
+tg?.onEvent?.('activated', loadMe);
 
 window.addEventListener('load', () => {
   document.body.classList.remove('app-loading');

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import desc, func, select
 
-from . import config, cryptobot, runtime, shop, sync
+from . import catalog as market, config, cryptobot, runtime, shop, sync
 from .bot import make_router, start_scheduler
 from .db import (LztRule, Order, Product, Review, SessionLocal, Setting, TopUp, User, get_float,
                  get_setting, init_db, set_setting, utcnow)
@@ -66,8 +66,26 @@ async def catalog():
         rows = (await db.execute(select(Product).where(
             Product.active == True, Product.in_stock == True,  # noqa: E712
             Product.sold == False, Product.reserved == False  # noqa: E712
-        ).order_by(Product.category, Product.country, Product.price))).scalars().all()
-        return [product_dict(p) for p in rows]
+        ).order_by(Product.price))).scalars().all()
+        _, fx = await sync.get_pricing(db)
+    bal = await market.balance() or 0
+    return [product_dict(p) for p in rows if p.source != "lzt" or p.cost <= bal * fx + 1e-6][:200]
+
+
+@app.get("/api/categories")
+async def categories():
+    return list(market.CATEGORIES.values())
+
+
+@app.get("/api/browse/{slug}")
+async def browse(slug: str, page: int = 1, q: str = "", country: str = "", sort: str = "cheap"):
+    if slug not in market.CATEGORIES:
+        raise HTTPException(404, "Нет такого раздела")
+    try:
+        return await market.browse(slug, max(1, min(page, 500)), q.strip()[:60], country[:2].upper(), sort)
+    except LztError as e:
+        runtime.log.warning("browse %s: %s", slug, e)
+        raise HTTPException(502, "Раздел временно недоступен, попробуйте через минуту.")
 
 
 @app.get("/api/config")
@@ -167,6 +185,7 @@ async def my_orders(request: Request):
         rows = (await db.execute(select(Order).where(Order.user_id == user["id"])
                                  .order_by(desc(Order.id)).limit(50))).scalars().all()
     return [{"id": o.id, "name": o.product_name, "price": o.price, "status": o.status,
+             "category": o.lzt_category or "telegram",
              "delivery": o.delivery if o.status == "delivered" else "",
              "created": o.created_at.isoformat() if o.created_at else ""} for o in rows]
 
@@ -495,8 +514,8 @@ async def admin_review_approve(review_id: int, x_admin_secret: str = Header(defa
         try:
             await bot.send_message(
                 config.REVIEWS_CHAT_ID,
-                f"⭐ <b>Отзыв о OWERPASS STORE</b>\\nОценка: {'⭐' * review.rating}\\n\\n"
-                f"{runtime.esc(review.text)}\\n\\n— {runtime.esc(review.name)}"
+                f"⭐ <b>Отзыв о OWERPASS STORE</b>\nОценка: {'⭐' * review.rating}\n\n"
+                f"{runtime.esc(review.text)}\n\n— {runtime.esc(review.name)}"
             )
         except Exception as e:
             runtime.log.exception("review publish failed")

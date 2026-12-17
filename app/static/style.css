@@ -85,3 +85,21 @@ body{padding-bottom:calc(78px + var(--safe-bottom))}
 @media(prefers-reduced-motion:reduce){
   *,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+/* v5: разделы, арт, мобильная версия */
+[hidden]{display:none!important}
+.shell{padding-top:calc(max(16px,env(safe-area-inset-top)) + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px))}
+.cats{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,auto);grid-auto-columns:82px;gap:12px 8px;overflow-x:auto;padding:4px 2px 16px;scrollbar-width:none}
+.cats button{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:var(--muted);font-size:10px;cursor:pointer}
+.cats button.active{color:#fff}.cats button.active .art{outline:2px solid var(--cyan);outline-offset:2px;transform:scale(1.06)}
+.art{position:relative;display:grid;place-items:center;overflow:hidden;width:60px;height:60px;flex:none;border-radius:19px;background:radial-gradient(circle at 25% 15%,#fff5,transparent 45%),linear-gradient(140deg,var(--c),#0d1726 120%);transition:transform .25s}
+.art i{font-style:normal;font-size:28px}.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.item{display:flex;gap:13px;padding:14px;animation:rise-in .4s var(--d,0ms) ease both}
+.item-body{flex:1;min-width:0}.item h3{margin:0 0 5px;font-size:14px}.item p{min-height:0}
+.item-bottom{margin-top:11px;padding-top:10px;align-items:center}.price{font-size:18px}
+.flag{width:20px;border-radius:3px;margin-right:6px}
+.search-wrap{grid-column:auto}
+.skeleton{height:120px;background:linear-gradient(100deg,#101b2b 30%,#1b2e47 50%,#101b2b 70%) 0 0/300% 100%;animation:shine 1.2s linear infinite}
+@keyframes shine{to{background-position:-300% 0}}
+.modal-card{animation:sheet .3s cubic-bezier(.2,.8,.2,1)}@keyframes sheet{from{transform:translateY(60px);opacity:0}}
+@media(max-width:650px){.search-wrap{grid-column:1/-1}.hero{padding:22px 0 18px}.hero h1{font-size:34px}input,select,textarea{font-size:16px!important}.buy-btn{min-height:44px}}

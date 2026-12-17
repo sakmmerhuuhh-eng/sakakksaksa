@@ -40,6 +40,9 @@ def build_delivery(item: dict) -> str:
             lines.append("Данные: " + json.dumps(ld, ensure_ascii=False))
     elif ld:
         lines.append(f"Данные: {ld}")
+    mail = item.get("emailLoginData")
+    if isinstance(mail, dict) and mail.get("raw"):
+        lines.append(f"Почта: {mail['raw']}")
     for key, label in (("telegram_phone", "Телефон"), ("telegram_id", "Telegram ID"),
                        ("telegram_username", "Username")):
         if item.get(key) and not any(label in l for l in lines):
@@ -64,7 +67,7 @@ def extract_codes(obj) -> list[str]:
 async def _deliver_messages(order: Order, delivery: str):
     text = (f"✅ <b>Заказ #{order.id} выполнен</b>\n{esc(order.product_name)}\n\n"
             f"<code>{esc(delivery)}</code>\n\n"
-            "Код для входа в Telegram запрашивайте в магазине: «Мои заказы» → «Получить код».")
+            "Данные сохранены в магазине: «Мои заказы».")
     await notify_user(order.user_id, text)
 
 
@@ -119,6 +122,7 @@ async def _purchase(user_id: int, product_id: int) -> dict:
             await db.rollback()
             raise ShopError("Недостаточно средств на балансе", "balance", 402)
         order = Order(user_id=user_id, product_id=p.id, product_name=p.name, lzt_item_id=p.lzt_item_id,
+                      lzt_category=p.lzt_category or "telegram",
                       price=price, status="processing", created_at=utcnow(), updated_at=utcnow())
         db.add(order)
         await db.commit()
@@ -132,6 +136,8 @@ async def _purchase(user_id: int, product_id: int) -> dict:
         if item.get("item_state") not in (None, "active"):
             raise LztError("лот уже продан", sold=True)
         lzt_price = float(item["price"])
+        if item.get("item_origin") in config.BANNED_ORIGINS:
+            raise LztError("товар недоступен для продажи", sold=True)
         cost_now = lzt_price * fx
         if price < cost_now * (1 + min_profit / 100.0):
             # цена на LZT выросла — продавать в минус не будем; обновим цену в каталоге
@@ -170,7 +176,7 @@ async def _purchase(user_id: int, product_id: int) -> dict:
             pr.sold, pr.in_stock, pr.reserved = True, False, False
         await db.commit()
         order_out = {"id": o.id, "status": o.status, "delivery": o.delivery, "name": o.product_name,
-                     "price": o.price}
+                     "price": o.price, "category": o.lzt_category}
         profit = o.price - paid_cost
         o_copy = o
     await _deliver_messages(o_copy, delivery)

@@ -152,6 +152,7 @@ async def sync_rule(db, rule: LztRule, margin: float, fx: float, seen_global: se
                 continue
             updated += 1
         p.rule_id = rule.id
+        p.lzt_category = rule.category or "telegram"
         p.name = _product_name(it, country)
         p.category = rule.name[:80]
         p.country = country[:60]
@@ -189,7 +190,8 @@ async def run_sync() -> dict:
                 for p in (await db.execute(select(Product).where(
                         Product.source == "lzt", Product.sold == False, Product.reserved == False,  # noqa: E712
                         Product.in_stock == True))).scalars().all():  # noqa: E712
-                    if p.rule_id not in enabled_ids:
+                    old_one = p.last_seen and p.last_seen < utcnow() - timedelta(days=1)
+                    if (p.rule_id is None and old_one) or (p.rule_id is not None and p.rule_id not in enabled_ids):
                         p.in_stock = False
                 await db.commit()
                 seen_global: set = set()

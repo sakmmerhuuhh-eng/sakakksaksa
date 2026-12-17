@@ -42,6 +42,7 @@ class Product(Base):
     in_stock: Mapped[bool] = mapped_column(Boolean, default=True)  # лот ещё есть на LZT
     reserved: Mapped[bool] = mapped_column(Boolean, default=False)  # идёт покупка
     sold: Mapped[bool] = mapped_column(Boolean, default=False)
+    lzt_category: Mapped[str] = mapped_column(String(40), default="")
     details: Mapped[str] = mapped_column(Text, default="")
     last_seen: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
@@ -92,6 +93,7 @@ class Order(Base):
     product_id: Mapped[int] = mapped_column(Integer, default=0)
     product_name: Mapped[str] = mapped_column(String(160), default="")
     lzt_item_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    lzt_category: Mapped[str] = mapped_column(String(40), default="")
     price: Mapped[float] = mapped_column(Float, default=0)   # списано с покупателя
     cost: Mapped[float] = mapped_column(Float, default=0)    # реально заплачено на LZT
     status: Mapped[str] = mapped_column(String(16), default="processing")

@@ -52,6 +52,7 @@ class LztClient:
     def __init__(self):
         self._lock = asyncio.Lock()
         self._last = 0.0
+        self._search_lock = asyncio.Lock()
 
     @property
     def configured(self) -> bool:
@@ -108,6 +109,16 @@ class LztClient:
             items = data.get("items") or []
             return items if isinstance(items, list) else []
         raise LztError("LZT: превышен лимит запросов поиска", 429)
+
+    async def search_page(self, category: str, params: dict) -> tuple[list, bool]:
+        # отдельная очередь: поиск не задерживает покупки
+        async with self._search_lock:
+            await asyncio.sleep(3.1)
+            st, data, raw = await self._request("GET", f"/{category}", params=build_params(params), gap=0)
+        if st != 200 or not isinstance(data, dict):
+            raise LztError(_errors_text(data, raw), st)
+        items = data.get("items") or []
+        return items, bool(data.get("hasNextPage", len(items) >= int(data.get("perPage") or 40)))
 
     async def get_item(self, item_id: int) -> dict:
         st, data, raw = await self._request("GET", f"/{int(item_id)}")
