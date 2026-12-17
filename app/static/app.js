@@ -113,7 +113,16 @@ let cats = [], slug = 'telegram', page = 1, seq = 0, searchTimer;
 const flag = c => /^[a-z]{2}$/.test(c || '') ? `<img class="flag" src="https://flagcdn.com/w40/${c}.png" alt="">` : '';
 // своя картинка раздела: положите app/static/art/<slug>.webp
 const BRAND_ICONS = {telegram:'telegram',steam:'steam',fortnite:'epicgames',mihoyo:'hoyoverse',riot:'riotgames',supercell:'supercell',chatgpt:'openai',discord:'discord',tiktok:'tiktok',instagram:'instagram',roblox:'roblox',minecraft:'minecraft',epicgames:'epicgames',ea:'ea',uplay:'ubisoft',socialclub:'rockstargames',battlenet:'battle.net',vpn:'protonvpn'};
-const art = c => { const icon = BRAND_ICONS[c.slug]; const src = icon ? `https://cdn.simpleicons.org/${encodeURIComponent(icon)}/ffffff` : '/static/art/market-crystal.png'; return `<span class="art" style="--c:${c.color}"><img src="${src}" alt="" onerror="this.onerror=null;this.src='/static/art/market-crystal.png'"></span>`; };
+const art = c => {
+  const icon = BRAND_ICONS[c.slug];
+  const src = icon ? `https://cdn.simpleicons.org/${encodeURIComponent(icon)}/ffffff` : '';
+  const safeColor = /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#397f9d';
+  const words = String(c.title || c.slug || 'OS').replace(/[^a-zа-яё0-9 ]/gi,' ').trim().split(/\s+/).filter(Boolean);
+  const initials = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || 'OS').slice(0,2)).toUpperCase();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="${safeColor}"/><stop offset="1" stop-color="#101a2b"/></linearGradient><radialGradient id="h"><stop stop-color="#fff" stop-opacity=".42"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><rect width="128" height="128" rx="30" fill="url(#g)"/><circle cx="35" cy="22" r="62" fill="url(#h)"/><path d="M18 94 64 24l46 70-46 20z" fill="#fff" opacity=".08"/><text x="64" y="78" text-anchor="middle" font-family="Arial,sans-serif" font-size="42" font-weight="800" fill="#fff">${initials}</text><circle cx="100" cy="25" r="5" fill="#fff" opacity=".75"/></svg>`;
+  const fallback = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  return `<span class="art" style="--c:${safeColor}"><img src="${src || fallback}" data-fallback="${fallback}" alt="" onerror="this.onerror=null;this.src=this.dataset.fallback"></span>`;
+};
 const skeleton = '<div class="item skeleton"></div>'.repeat(4);
 
 async function load(append = false) {
