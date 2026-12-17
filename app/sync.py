@@ -86,9 +86,12 @@ def _product_name(item: dict, country: str) -> str:
     return f"{name} · {country}" if country and country != "—" else name
 
 
-def merged_params(rule_params: dict) -> dict:
-    """Фильтры правила + жёсткий запрет на украденные аккаунты."""
+def merged_params(rule_params: dict, category: str | None = None) -> dict:
+    """Фильтры правила + жёсткие ограничения магазина."""
     p = dict(rule_params or {})
+    if category == "telegram":
+        # Never show Telegram lots marked with spam-block.
+        p["spam"] = "no"
     not_origin = set(p.get("not_origin") or []) | config.BANNED_ORIGINS
     p["not_origin"] = sorted(not_origin)
     if p.get("origin"):
@@ -120,11 +123,15 @@ async def sync_rule(db, rule: LztRule, margin: float, fx: float, seen_global: se
         params = json.loads(rule.params or "{}")
     except ValueError:
         params = {}
-    items = await lzt.search(rule.category or "telegram", merged_params(params))
+    items = await lzt.search(rule.category or "telegram", merged_params(params, rule.category or "telegram"))
     rule_margin = rule.margin if rule.margin is not None else margin
     now = utcnow()
     seen, added, updated = set(), 0, 0
     for it in items:
+        if (rule.category or "telegram") == "telegram":
+            spam = it.get("telegram_spam_block", it.get("telegram_spam", it.get("spam")))
+            if spam is True or str(spam).strip().lower() in {"1", "true", "yes", "да", "on"}:
+                continue
         if len(seen) >= max(1, rule.max_items):
             break
         try:

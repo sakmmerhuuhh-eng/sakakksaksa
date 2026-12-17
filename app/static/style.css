@@ -164,3 +164,6 @@ body{padding-bottom:calc(var(--nav-h) + var(--nav-gap) + env(safe-area-inset-bot
 .art img{position:absolute;inset:auto;top:50%;left:50%;right:auto;bottom:auto;width:31px;height:31px;max-width:72%;max-height:72%;object-fit:contain;transform:translate(-50%,-50%);margin:0}
 .item>.art{float:none;align-self:flex-start;margin:0;flex:0 0 54px}
 @media(max-width:640px){.art img{width:26px;height:26px}.item>.art{flex-basis:50px}}
+
+/* User catalog filters */
+.tools .select-wrap{min-width:0}.tools .select-wrap input{width:100%;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px;color:var(--text)}.filter-reset{border:1px solid var(--line);border-radius:14px;background:#14243a;color:var(--muted);padding:10px 14px;cursor:pointer;min-height:44px}.filter-reset:active{transform:scale(.98)}@media(max-width:650px){.tools{grid-template-columns:repeat(2,minmax(0,1fr))}.tools .search-wrap{grid-column:1/-1}.filter-reset{grid-column:1/-1}}

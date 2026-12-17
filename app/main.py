@@ -41,6 +41,7 @@ async def lifespan(app: FastAPI):
     yield
     for t in _tasks:
         t.cancel()
+    await lzt.close()
     if bot:
         await bot.session.close()
 
@@ -79,11 +80,18 @@ async def categories():
 
 
 @app.get("/api/browse/{slug}")
-async def browse(slug: str, page: int = 1, q: str = "", country: str = "", sort: str = "cheap"):
+async def browse(slug: str, page: int = 1, q: str = "", country: str = "", sort: str = "cheap",
+                 min_price: float | None = None, max_price: float | None = None,
+                 premium: str = "", password: str = ""):
     if slug not in market.CATEGORIES:
         raise HTTPException(404, "Нет такого раздела")
     try:
-        return await market.browse(slug, max(1, min(page, 500)), q.strip()[:60], country[:2].upper(), sort)
+        if min_price is not None and min_price < 0: min_price = 0
+        if max_price is not None and max_price < 0: max_price = 0
+        if min_price is not None and max_price is not None and min_price > max_price:
+            raise HTTPException(400, "Минимальная цена не может быть выше максимальной.")
+        return await market.browse(slug, max(1, min(page, 500)), q.strip()[:60], country[:2].upper(), sort,
+                                  min_price, max_price, premium, password)
     except LztError as e:
         runtime.log.warning("browse %s: %s", slug, e)
         raise HTTPException(502, "Раздел временно недоступен, попробуйте через минуту.")
@@ -469,10 +477,23 @@ async def save_settings(request: Request, x_admin_secret: str = Header(default="
 async def lzt_status(x_admin_secret: str = Header(default=""),
                       x_telegram_init_data: str = Header(default="")):
     require_admin(x_admin_secret, x_telegram_init_data)
-    out = {"configured": lzt.configured, "sync": sync.status, "balance": None, "error": None}
+    out = {"configured": lzt.configured, "sync": sync.status, "balance": None,
+           "balance_currency": None, "error": None}
     if lzt.configured:
         try:
-            out["balance"] = (await lzt.me()).get("balance")
+            user = await lzt.me()
+            out["balance"] = user.get("balance")
+            out["balance_currency"] = (user.get("currency") or user.get("currency_code")
+                                        or user.get("balance_currency"))
+            # Keep the catalogue's purchase ceiling in sync with the fresh admin check.
+            try:
+                fresh = float(out["balance"])
+                market._bal.update(value=fresh, at=__import__("time").monotonic())
+                async with SessionLocal() as db:
+                    await set_setting(db, "supplier_balance", round(fresh, 2))
+                    await db.commit()
+            except (TypeError, ValueError):
+                pass
         except LztError as e:
             out["error"] = str(e)
     return out
@@ -560,7 +581,7 @@ async def rules_preview(request: Request, x_admin_secret: str = Header(default="
     m = d.get("margin")
     m = margin if m in (None, "") else float(m)
     try:
-        items = await lzt.search(str(d.get("category") or "telegram"), sync.merged_params(d.get("params") or {}))
+        items = await lzt.search(str(d.get("category") or "telegram"), sync.merged_params(d.get("params") or {}, str(d.get("category") or "telegram")))
     except LztError as e:
         raise HTTPException(502, f"LZT: {e}")
     sample = []

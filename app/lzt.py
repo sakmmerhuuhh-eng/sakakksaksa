@@ -53,6 +53,12 @@ class LztClient:
         self._lock = asyncio.Lock()
         self._last = 0.0
         self._search_lock = asyncio.Lock()
+        self._client: httpx.AsyncClient | None = None
+
+    async def close(self):
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
 
     @property
     def configured(self) -> bool:
@@ -71,9 +77,15 @@ class LztClient:
         await self._throttle(gap)
         headers = {"Authorization": f"Bearer {config.LZT_TOKEN}", "Accept": "application/json"}
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(120.0)) as c:
-                r = await c.request(method, f"{config.LZT_BASE_URL}{path}", params=params,
-                                    json=body, headers=headers)
+            # Reuse keep-alive connections: creating a new TLS client for every LZT
+            # request added noticeable latency to every purchase.
+            if self._client is None or self._client.is_closed:
+                self._client = httpx.AsyncClient(
+                    timeout=httpx.Timeout(35.0, connect=8.0, write=15.0, pool=8.0),
+                    limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+                )
+            r = await self._client.request(method, f"{config.LZT_BASE_URL}{path}", params=params,
+                                           json=body, headers=headers)
         except (httpx.TimeoutException, httpx.TransportError) as e:
             raise LztError(f"Нет связи с LZT: {e.__class__.__name__}", ambiguous=True)
         try:

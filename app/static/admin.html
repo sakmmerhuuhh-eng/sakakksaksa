@@ -61,8 +61,10 @@ table{min-width:680px}
 <!-- ОБЗОР -->
 <div data-tab="overview">
   <section class="panel"><h2>Обзор</h2><div class="grid4" id="stats"></div></section>
-  <section class="panel"><h2>Связь с LZT</h2><div id="lztStatus" class="muted">Загрузка…</div>
-    <div style="margin-top:10px"><button class="btn main" id="syncNow">Обновить товары с LZT сейчас</button></div><pre id="syncLog" style="display:none"></pre></section>
+  <section class="panel"><h2>Баланс поставщика LZT</h2>
+    <div class="stat" style="margin:10px 0 12px"><span>Доступно для закупки · без наценки</span><b id="lztBalanceValue">Загрузка…</b><span id="lztBalanceHint">Сумма в валюте аккаунта LZT. Товары дороже этого остатка скрываются.</span></div>
+    <div id="lztStatus" class="muted">Проверка подключения…</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="refreshLztBalance">Обновить баланс</button><button class="btn main" id="syncNow">Обновить товары с LZT сейчас</button></div><pre id="syncLog" style="display:none"></pre></section>
 </div>
 
 <!-- ПРАВИЛА -->
@@ -166,8 +168,11 @@ $('login').onclick=bootAdmin;
 async function loadOverview(){
   const [s,l,st]=await Promise.all([api('/api/admin/stats'),api('/api/admin/lzt/status'),api('/api/admin/settings')]);CUR=st.currency||CUR;
   $('stats').innerHTML=[['Прибыль',m(s.profit)],['Выручка',m(s.revenue)],['Продаж',s.orders],['В наличии',s.products],['Пользователей',s.users],['Балансы покупателей',m(s.user_balances)],['Заказов на проверке',s.review],['Закупка',m(s.cost)]].map(([a,b])=>`<div class="stat"><span>${a}</span><b>${b}</b></div>`).join('');
-  $('lztStatus').innerHTML=l.configured?`Токен LZT: <b class="ok">подключён</b> · Баланс LZT: <b>${l.balance??'—'}</b> ${l.error?`<span class="bad">· ${esc(l.error)}</span>`:''}<br>Последняя синхронизация: ${esc(l.sync.last_run||'ещё не было')} · <span class="${l.sync.ok===false?'bad':'ok'}">${l.sync.ok===false?'с ошибками':'ок'}</span>`:'<b class="bad">LZT_TOKEN не задан</b> — добавьте токен в переменные окружения (Railway → Variables).';
+  $('lztBalanceValue').textContent=l.configured&&l.balance!==null?`${Number(l.balance).toLocaleString('ru-RU',{maximumFractionDigits:2})}${l.balance_currency?' '+esc(l.balance_currency):''}`:'—';
+  $('lztBalanceHint').textContent=l.error?'Не удалось обновить баланс. Каталог временно не показывает LZT-лоты, пока остаток не подтверждён.':'Лимит закупки по исходной цене LZT, до наценки магазина. Лоты дороже остатка не показываются.';
+  $('lztStatus').innerHTML=l.configured?`Токен LZT: <b class="ok">подключён</b> ${l.error?`<span class="bad">· ${esc(l.error)}</span>`:''}<br>Последняя синхронизация: ${esc(l.sync.last_run||'ещё не было')} · <span class="${l.sync.ok===false?'bad':'ok'}">${l.sync.ok===false?'с ошибками':'ок'}</span>`:'<b class="bad">LZT_TOKEN не задан</b> — добавьте токен в переменные окружения (Railway → Variables).';
   if(l.sync.last_result){$('syncLog').style.display='block';$('syncLog').textContent=l.sync.last_result}}
+$('refreshLztBalance').onclick=async()=>{const b=$('refreshLztBalance');b.disabled=true;b.textContent='Проверяем…';try{await loadOverview();toast('Баланс LZT обновлён')}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent='Обновить баланс'}};
 $('syncNow').onclick=async()=>{$('syncNow').disabled=true;toast('Синхронизация…');try{const r=await post('/api/admin/lzt/sync');toast(r.ok?'Готово':'Есть ошибки');loadOverview()}catch(e){toast(e.message)}finally{$('syncNow').disabled=false}};
 
 /* правила */

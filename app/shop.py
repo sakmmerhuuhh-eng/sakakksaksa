@@ -138,6 +138,10 @@ async def _purchase(user_id: int, product_id: int, discount_percent: float = 0) 
         lzt_price = float(item["price"])
         if item.get("item_origin") in config.BANNED_ORIGINS:
             raise LztError("товар недоступен для продажи", sold=True)
+        if (item.get("telegram_spam_block") is True
+                or str(item.get("telegram_spam_block", item.get("telegram_spam", ""))).strip().lower()
+                in {"1", "true", "yes", "да", "on"}):
+            raise LztError("товар со спам-блоком запрещён в магазине", sold=True)
         cost_now = lzt_price * fx
         if price < cost_now * (1 + min_profit / 100.0):
             # цена на LZT выросла — продавать в минус не будем; обновим цену в каталоге
@@ -147,11 +151,8 @@ async def _purchase(user_id: int, product_id: int, discount_percent: float = 0) 
                     pr.cost = round(cost_now, 4)
                 await db.commit()
             raise LztError("цена на поставщике изменилась")
-        bal = await lzt.balance()
-        if bal is not None and bal < lzt_price:
-            await notify_admin(f"🚨 На балансе LZT не хватает средств: нужно {lzt_price:g}, есть {bal:g}. "
-                               "Пополните баланс — покупки сейчас возвращаются покупателям.")
-            raise LztError("временно нет возможности выполнить заказ, попробуйте позже")
+        # Avoid an extra /me request on every purchase. The supplier's atomic
+        # fast-buy response is the authoritative balance/availability check.
         bought = await lzt.fast_buy(lzt_id, lzt_price)
     except LztError as e:
         if e.ambiguous:
@@ -185,7 +186,9 @@ async def _purchase(user_id: int, product_id: int, discount_percent: float = 0) 
     if "Данные не получены" in delivery:
         await notify_admin(f"❗ Заказ #{oid}: LZT не вернул данные аккаунта в ответе. Проверьте покупку "
                            f"(лот {lzt_id}) в кабинете LZT и отправьте данные покупателю.")
-    await _check_low_balance()
+    # Balance monitoring is non-critical for the buyer response; don't make the
+    # completed purchase wait for another supplier API call.
+    asyncio.create_task(_check_low_balance())
     return order_out
 
 

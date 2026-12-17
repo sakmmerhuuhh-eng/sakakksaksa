@@ -137,7 +137,12 @@ async function load(append = false) {
     }
     $('cats').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.slug === slug));
     $('country').closest('label').hidden = slug !== 'telegram';
-    const query = new URLSearchParams({page, q: $('search').value.trim(), country: $('country').value, sort: $('sort').value});
+    document.querySelectorAll('.telegram-filter').forEach(el => el.hidden = slug !== 'telegram');
+    const query = new URLSearchParams({page, q: $('search').value.trim(), country: $('country').value, sort: $('sort').value,
+      premium: slug === 'telegram' ? $('premium').value : '',
+      password: slug === 'telegram' ? $('password').value : ''});
+    if ($('minPrice').value !== '') query.set('min_price', $('minPrice').value);
+    if ($('maxPrice').value !== '') query.set('max_price', $('maxPrice').value);
     const d = await api(`/api/browse/${slug}?${query}`);
     if (my !== seq) return;
     products = products.concat(d.items); $('more').hidden = !d.has_next; render();
@@ -239,7 +244,9 @@ $('orders').addEventListener('click', e => {
 
 /* ---------- остальное ---------- */
 $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(load, 600); });
-['country', 'sort'].forEach(id => $(id).addEventListener('change', () => load()));
+['country', 'sort', 'premium', 'password'].forEach(id => $(id).addEventListener('change', () => load()));
+['minPrice', 'maxPrice'].forEach(id => $(id).addEventListener('change', () => load()));
+$('resetFilters').addEventListener('click', () => { ['search','country','sort','minPrice','maxPrice','premium','password'].forEach(id => { const el=$(id); if (el) el.value = id==='sort' ? 'cheap' : ''; }); load(); });
 $('country').innerHTML = '<option value="">Все страны</option>' + 'UA:Украина,RU:Россия,KZ:Казахстан,BY:Беларусь,US:США,GB:Великобритания,DE:Германия,PL:Польша,TR:Турция,IN:Индия,ID:Индонезия'.split(',').map(x => x.split(':')).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 $('refresh').addEventListener('click', () => { load(); loadMe(); });
 $('stars').addEventListener('click', event => {

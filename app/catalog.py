@@ -37,35 +37,63 @@ _cache: dict = {}
 _lock = asyncio.Lock()
 
 
-async def balance() -> float | None:
-    if time.monotonic() - _bal["at"] > 60:
+async def balance(force: bool = False) -> float | None:
+    """Баланс LZT в валюте поставщика. При ошибке не используем устаревшее значение.
+
+    Это лимит закупки, а не баланс покупателей и не цена с наценкой.
+    """
+    if force or time.monotonic() - _bal["at"] > 60:
         _bal["at"] = time.monotonic()
         value = await lzt.balance() if lzt.configured else None
+        _bal["value"] = value
         if value is not None:
-            _bal["value"] = value
             async with SessionLocal() as db:
                 await set_setting(db, "supplier_balance", round(value, 2))
                 await db.commit()
     return _bal["value"]
 
 
-async def browse(slug: str, page: int, q: str, country: str, sort: str) -> dict:
+def _flag_yes(value) -> bool:
+    return value is True or str(value).strip().lower() in {"1", "true", "yes", "да", "on"}
+
+
+def _spam_blocked(item: dict) -> bool:
+    for key in ("telegram_spam_block", "telegram_spam", "spam"):
+        if key in item and item.get(key) not in (None, ""):
+            value = item.get(key)
+            if _flag_yes(value):
+                return True
+            if str(value).strip().lower() in {"no", "false", "0", "нет", "off"}:
+                return False
+    return False
+
+
+async def browse(slug: str, page: int, q: str, country: str, sort: str,
+                 min_price: float | None = None, max_price: float | None = None,
+                 premium: str = "", password: str = "") -> dict:
     cat = CATEGORIES[slug]
     bal = await balance()
     if not bal or bal <= 0:
         return {"items": [], "has_next": False}
-    params = {"pmax": int(bal), "page": page,
+    # Ограничиваем поиск точным остатком на LZT (до копеек), без магазинной наценки.
+    params = {"pmax": round(float(bal), 2), "page": page,
               "order_by": "price_to_down" if sort == "expensive" else "price_to_up"}
     if q:
         params["title"] = q
     if country and slug == "telegram":
         params["country"] = [country]
+    if slug == "telegram":
+        params["spam"] = "no"  # hard exclusion; user cannot turn this off
+        if premium in ("yes", "no"):
+            params["premium"] = premium
+        if password in ("yes", "no"):
+            params["password"] = password
     key = (slug, tuple(sorted((k, str(v)) for k, v in params.items())))
     async with _lock:   # один запрос к LZT на одинаковые страницы
         hit = _cache.get(key)
         if not hit or time.monotonic() - hit[0] > 90:
             try:
-                hit = (time.monotonic(), *await lzt.search_page(slug, sync.merged_params(params)))
+                hit = (time.monotonic(), *await lzt.search_page(slug, sync.merged_params(params, slug)))
                 if len(_cache) > 500:
                     _cache.clear()
                 _cache[key] = hit
@@ -80,9 +108,17 @@ async def browse(slug: str, page: int, q: str, country: str, sort: str) -> dict:
                 item_id, price = int(it["item_id"]), float(it["price"])
             except (KeyError, TypeError, ValueError):
                 continue
-            if price > bal or it.get("item_state") not in (None, "active") \
+            # Финальная локальная проверка обязательна даже если LZT проигнорирует pmax.
+            if price > float(bal) + 1e-6 or it.get("item_state") not in (None, "active") \
                     or it.get("item_origin") in config.BANNED_ORIGINS:
                 continue
+            if slug == "telegram":
+                if _spam_blocked(it):
+                    continue
+                if premium in ("yes", "no") and _flag_yes(it.get("telegram_premium")) != (premium == "yes"):
+                    continue
+                if password in ("yes", "no") and _flag_yes(it.get("telegram_password")) != (password == "yes"):
+                    continue
             p = (await db.execute(select(Product).where(Product.lzt_item_id == item_id))).scalars().first()
             if p is None:
                 p = Product(source="lzt", lzt_item_id=item_id, active=True, sold=False, reserved=False)
@@ -103,6 +139,10 @@ async def browse(slug: str, page: int, q: str, country: str, sort: str) -> dict:
                 p.price = sync.sale_price(p.cost, margin)
             p.in_stock, p.last_seen = True, utcnow()
             await db.flush()
+            if min_price is not None and float(p.price or 0) < min_price:
+                continue
+            if max_price is not None and float(p.price or 0) > max_price:
+                continue
             out.append({"id": p.id, "name": p.name, "price": p.price, "description": desc,
                         "country": p.country, "code": code.lower(), "slug": slug, "buyable": True})
         await db.commit()
