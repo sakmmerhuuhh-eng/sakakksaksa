@@ -12,7 +12,7 @@ from aiogram.enums import ParseMode
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 
 from . import catalog as market, config, cryptobot, monobank, xrocket, runtime, shop, sync
 from .bot import make_router, start_scheduler
@@ -741,11 +741,21 @@ async def admin_review_reject(review_id: int, x_admin_secret: str = Header(defau
 
 
 @app.get("/api/admin/users")
-async def admin_users(x_admin_secret: str = Header(default=""),
+async def admin_users(q: str = "", x_admin_secret: str = Header(default=""),
                       x_telegram_init_data: str = Header(default="")):
+    """Search by Telegram numeric ID or username; empty query shows top users."""
     require_admin(x_admin_secret, x_telegram_init_data)
+    q = (q or "").strip().lstrip("@")[:80]
     async with SessionLocal() as db:
-        rows = (await db.execute(select(User).order_by(desc(User.balance)).limit(100))).scalars().all()
+        stmt = select(User)
+        if q:
+            clauses = [User.username.ilike(f"%{q}%"), User.first_name.ilike(f"%{q}%")]
+            if q.isdigit():
+                clauses.append(User.user_id == int(q))
+            stmt = stmt.where(or_(*clauses)).order_by(desc(User.user_id)).limit(100)
+        else:
+            stmt = stmt.order_by(desc(User.balance)).limit(100)
+        rows = (await db.execute(stmt)).scalars().all()
     return [{"user_id": u.user_id, "username": u.username, "first_name": u.first_name,
              "balance": round(u.balance or 0, 2)} for u in rows]
 
@@ -757,13 +767,32 @@ async def admin_balance(request: Request, x_admin_secret: str = Header(default="
     require_admin(x_admin_secret, x_telegram_init_data)
     d = await request.json()
     try:
-        uid, amount = int(d.get("user_id")), float(d.get("amount"))
+        amount = float(d.get("amount"))
+        raw_uid = str(d.get("user_id") or "").strip()
+        username = str(d.get("username") or "").strip().lstrip("@")[:80]
+        if raw_uid and raw_uid.lstrip("+").isdigit():
+            uid = int(raw_uid)
+        elif raw_uid:
+            username = raw_uid.lstrip("@").strip()[:80]
+            uid = None
+        else:
+            uid = None
     except (TypeError, ValueError):
-        raise HTTPException(400, "Нужны user_id и amount")
+        raise HTTPException(400, "Укажите корректные user_id/username и сумму")
+    if not amount or abs(amount) > 100000:
+        raise HTTPException(400, "Сумма должна быть ненулевой и не превышать 100000")
+    if uid is None and not username:
+        raise HTTPException(400, "Укажите Telegram ID или username")
     async with SessionLocal() as db:
-        u = await db.get(User, uid)
+        u = await db.get(User, uid) if uid is not None else None
+        if u is None and username:
+            matches = (await db.execute(select(User).where(User.username.ilike(username)).limit(2))).scalars().all()
+            if len(matches) > 1:
+                raise HTTPException(409, "Найдено несколько совпадений. Ищите по точному Telegram ID.")
+            u = matches[0] if matches else None
         if not u:
-            raise HTTPException(404, "Пользователь не найден (он должен хотя бы раз открыть бота)")
+            raise HTTPException(404, "Пользователь не найден. Он должен хотя бы раз открыть бота; попробуйте поиск по точному @username или ID.")
+        uid = u.user_id
         u.balance = round((u.balance or 0) + amount, 2)
         await db.commit()
         new = u.balance

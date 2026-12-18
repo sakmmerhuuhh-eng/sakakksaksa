@@ -1,0 +1,9 @@
+OWERPASS STORE update
+
+- Admin user search supports exact Telegram ID, @username, and partial username/name search.
+- Search results include Select and Copy Telegram ID actions.
+- Manual balance adjustment accepts Telegram ID or @username; positive values credit, negative values debit.
+- Admin routes continue to require verified Telegram WebApp initData or configured emergency admin secret.
+- General markup label clarifies that 100% markup doubles supplier cost before fees and other expenses.
+
+Not changed: Telegram login-code retrieval/delivery. This project currently lists Telegram accounts and has a login-code action. I did not modify that authentication flow.

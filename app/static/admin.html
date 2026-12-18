@@ -128,9 +128,12 @@ pre{background:#151a20!important;color:#cbd5dc!important;border:1px solid #343e4
 </div>
 
 <div data-tab="users" hidden>
-  <section class="panel"><h2>Начислить баланс вручную</h2><p class="muted">Например, если покупатель оплатил картой. Отрицательное число — списать.</p>
-    <div class="row3"><div><label>Telegram ID</label><input id="b_uid" type="number"></div><div><label>Сумма</label><input id="b_amount" type="number" step="0.01"></div><div><label>&nbsp;</label><button class="btn main" id="b_go" style="width:100%">Применить</button></div></div></section>
-  <section class="panel"><h2>Пользователи (по балансу)</h2><div style="overflow:auto" id="users">Загрузка…</div></section>
+  <section class="panel"><h2>Поиск пользователя</h2><p class="muted">Ищи по @username, части ника или полному Telegram ID. Пользователь должен хотя бы раз открыть бота.</p>
+    <div class="row2"><div><label>Ник или Telegram ID</label><input id="userQuery" placeholder="@username или 123456789"></div><div style="display:flex;align-items:end;gap:8px"><button class="btn main" id="userSearch" style="flex:1">Найти</button><button class="btn" id="userReset">Сбросить</button></div></div>
+    <div style="overflow:auto" id="users">Загрузка…</div></section>
+  <section class="panel"><h2>Начислить / списать баланс</h2><p class="muted">Выбери пользователя из результатов или вставь Telegram ID. Положительная сумма — начислить, отрицательная — списать.</p>
+    <div class="row3"><div><label>Telegram ID или @username</label><input id="b_uid" placeholder="@username или 123456789"></div><div><label>Сумма в валюте магазина</label><input id="b_amount" type="number" step="0.01" placeholder="Например, 50"></div><div><label>&nbsp;</label><button class="btn main" id="b_go" style="width:100%">Применить</button></div></div>
+    <div class="muted" id="selectedUserHint">Пользователь не выбран.</div></section>
 </div>
 
 <!-- ПРОМОКОДЫ -->
@@ -142,7 +145,7 @@ pre{background:#151a20!important;color:#cbd5dc!important;border:1px solid #343e4
 
 <!-- НАСТРОЙКИ -->
 <div data-tab="settings" hidden><section class="panel"><h2>Настройки</h2>
-  <div class="row3"><div><label>Общая наценка, % (20–50 и т.д.)</label><input id="margin" type="number" step="0.1" min="0" max="500"></div>
+  <div class="row3"><div><label>Общая наценка, % (например 100 = цена × 2)</label><input id="margin" type="number" step="0.1" min="0" max="500"></div>
   <div><label>Курс LZT → валюта магазина (1 = без пересчёта)</label><input id="fx" type="number" step="0.0001" min="0"></div>
   <div><label>Мин. прибыль при покупке, %</label><input id="minprofit" type="number" step="0.1" min="0"></div></div>
   <p class="muted">Курс: если баланс LZT в рублях, а магазин в гривнах, укажите, сколько ₴ стоит 1 ₽ (например 0.45). Если на LZT цена выросла и прибыль стала ниже минимальной, покупка отменяется и деньги возвращаются покупателю.</p>
@@ -257,8 +260,19 @@ $('reviews').onclick=async e=>{
 };
 
 /* пользователи */
-async function loadUsers(){const u=await api('/api/admin/users');$('users').innerHTML=`<table><tr><th>ID</th><th>Имя</th><th>Username</th><th>Баланс</th></tr>${u.map(x=>`<tr><td>${x.user_id}</td><td>${esc(x.first_name)}</td><td>${x.username?'@'+esc(x.username):''}</td><td>${m(x.balance)}</td></tr>`).join('')}</table>`}
-$('b_go').onclick=async()=>{try{const r=await post('/api/admin/balance',{user_id:$('b_uid').value,amount:$('b_amount').value});toast('Новый баланс: '+r.balance);loadUsers()}catch(e){toast(e.message)}};
+async function loadUsers(q=''){
+  const u=await api('/api/admin/users'+(q?'?q='+encodeURIComponent(q):''));
+  $('users').innerHTML=u.length?`<table><tr><th>ID</th><th>Имя</th><th>Username</th><th>Баланс</th><th>Действие</th></tr>${u.map(x=>`<tr><td>${x.user_id}</td><td>${esc(x.first_name)}</td><td>${x.username?'@'+esc(x.username):'—'}</td><td>${m(x.balance)}</td><td><button class="btn" data-pick-user="${x.user_id}" data-pick-name="${esc(x.username||x.first_name||'')}">Выбрать</button> <button class="btn" data-copy-id="${x.user_id}">Копировать ID</button></td></tr>`).join('')}</table>`:'<p class="muted">Ничего не найдено. Проверь @username или Telegram ID.</p>';
+}
+$('userSearch').onclick=()=>loadUsers($('userQuery').value.trim());
+$('userQuery').addEventListener('keydown',e=>{if(e.key==='Enter')loadUsers($('userQuery').value.trim())});
+$('userReset').onclick=()=>{$('userQuery').value='';loadUsers()};
+$('users').onclick=async e=>{
+  const pick=e.target.closest('[data-pick-user]'),copy=e.target.closest('[data-copy-id]');
+  if(pick){$('b_uid').value=pick.dataset.pickUser;$('selectedUserHint').textContent='Выбран пользователь '+(pick.dataset.pickName?'@'+pick.dataset.pickName+' · ':'')+'ID '+pick.dataset.pickUser;$('b_amount').focus()}
+  if(copy){try{await navigator.clipboard.writeText(copy.dataset.copyId);toast('Telegram ID скопирован')}catch(_){toast('Не удалось скопировать ID — выдели его вручную')}}
+};
+$('b_go').onclick=async()=>{try{const r=await post('/api/admin/balance',{user_id:$('b_uid').value,amount:$('b_amount').value});toast('Новый баланс: '+r.balance);await loadUsers($('userQuery').value.trim())}catch(e){toast(e.message)}};
 
 /* настройки */
 async function loadSettings(){const s=await api('/api/admin/settings');CUR=s.currency||CUR;$('margin').value=s.margin_percent??30;$('fx').value=s.fx_rate??1;$('minprofit').value=s.min_profit_percent??0;$('syncmin').value=s.sync_minutes??5;$('threshold').value=s.supplier_threshold??1000;$('mintopup').value=s.min_topup??10;$('support').value=s.support_contact||'';$('cardLabel').value=s.card_label||'Оплата картой';$('cardDetails').value=s.card_details||'';$('autosync').checked=s.auto_sync!=='false';$('pay_cryptobot').checked=s.pay_cryptobot!=='false';$('pay_xrocket').checked=s.pay_xrocket==='true';$('pay_monobank').checked=s.pay_monobank==='true';$('pay_stars').checked=s.pay_stars==='true';$('starsRate').value=s.stars_rate??1;$('xrocketRate').value=s.xrocket_uah_per_usdt??40;$('pay_uk_card').checked=s.pay_uk_card==='true'}
