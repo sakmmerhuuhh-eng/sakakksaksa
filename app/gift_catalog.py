@@ -71,8 +71,155 @@ def gift_slug(name: str) -> str:
     return clean
 
 
+# Market-floor snapshot, not fabricated rarity scores. USD floors come from the
+# Fawri Stars cross-market table (Portals, MRKT, GetGems, other TON markets and
+# Telegram), refreshed 2026-12-19 03:23 UTC. Collection floors are indicative;
+# a specific NFT's model/backdrop/serial can materially change its value.
+MARKET_CHECKED_AT = "2026-12-19"
+MARKET_SOURCE = "Fawri Stars · lowest cross-market collection floor"
+MARKET_SOURCE_URL = "https://fawristars.com/en/telegram-gift-price/"
+USD_UAH_RATE = 45.2542  # NBU rate published for 2026-12-20
+PRICE_CAP_UAH = 100_000
+UNLISTED_VISUAL_PRICE_UAH = 150
+
+_MARKET_USD = {
+    "Plush Pepe": 5330.00,
+    "Heart Locket": 1164.00,
+    "Algorithm Cup": 1138.00,
+    "Intelligence Cup": 766.00,
+    "Resistance Dog": 447.00,
+    "Durov's Cap": 324.00,
+    "Scared Cat": 218.00,
+    "Precious Peach": 208.00,
+    "Heroic Helmet": 142.00,
+    "Hoarse Horse": 114.00,
+    "Astral Shard": 108.00,
+    "Loot Bag": 106.00,
+    "Nail Bracelet": 103.00,
+    "Durov's Glasses": 100.00,
+    "Mighty Arm": 97.27,
+    "Westside Sign": 97.23,
+    "Perfume Bottle": 68.93,
+    "Artisan Brick": 61.03,
+    "Low Rider": 60.26,
+    "Ion Gem": 59.73,
+    "Mini Oscar": 56.59,
+    "Gem Signet": 54.38,
+    "Magic Potion": 49.92,
+    "Swiss Watch": 49.51,
+    "Kissed Frog": 43.19,
+    "Sharp Tongue": 39.04,
+    "Bonded Ring": 34.16,
+    "Vintage Cigar": 33.61,
+    "Neko Helmet": 32.96,
+    "Voodoo Doll": 32.56,
+    "Toy Bear": 30.03,
+    "Diamond Ring": 29.28,
+    "Signet Ring": 28.98,
+    "Genie Lamp": 28.38,
+    "Rare Bird": 23.58,
+    "Electric Skull": 23.28,
+    "Eternal Rose": 23.25,
+    "Khabib's Papakha": 22.53,
+    "Bling Binky": 21.78,
+    "Cupid Charm": 19.44,
+    "Sky Stilettos": 18.09,
+    "Trapped Heart": 14.99,
+    "UFC Strike": 14.26,
+    "Lucky Locket": 14.18,
+    "Ionic Dryer": 13.25,
+    "Snoop Cigar": 13.07,
+    "Love Potion": 12.76,
+    "Crystal Ball": 10.99,
+    "Record Player": 10.84,
+    "Valentine Box": 10.71,
+    "Myth Mask": 10.66,
+    "Skull Flower": 10.39,
+    "Flying Broom": 10.29,
+    "Mad Pumpkin": 10.10,
+    "Fine Pen": 10.01,
+    "Love Candle": 9.43,
+    "Sakura Flower": 9.00,
+    "Jingle Bells": 8.20,
+    "Top Hat": 8.11,
+    "Hanging Star": 7.81,
+    "Sleigh Bell": 7.71,
+    "Jelly Bunny": 7.51,
+    "Berry Box": 7.43,
+    "Bunny Muffin": 7.28,
+    "Evil Eye": 7.05,
+    "Joyful Bundle": 7.00,
+    "Snow Mittens": 6.98,
+    "Jolly Chimp": 6.95,
+    "Santa Hat": 6.34,
+    "Snow Globe": 5.93,
+    "Mirage Lamp": 5.72,
+    "Surge Board": 5.63,
+    "Spy Agaric": 5.57,
+    "Input Key": 5.48,
+    "Eternal Candle": 5.25,
+    "Light Sword": 5.20,
+    "Faith Amulet": 5.14,
+    "Moon Pendant": 5.02,
+    "Snoop Dogg": 4.99,
+    "Swag Bag": 4.98,
+    "Liberty Figure": 4.95,
+    "Lush Bouquet": 4.92,
+    "Witch Hat": 4.80,
+    "Desk Calendar": 4.75,
+    "Bow Tie": 4.73,
+    "Restless Jar": 4.58,
+    "Spring Basket": 4.58,
+    "Cookie Heart": 4.51,
+    "Winter Wreath": 4.51,
+    "Hex Pot": 4.40,
+    "Homemade Cake": 4.40,
+    "Clover Pin": 4.36,
+    "Party Sparkler": 4.28,
+    "Pretty Posy": 4.28,
+    "Ginger Cookie": 4.24,
+    "Tama Gadget": 4.24,
+    "B-Day Candle": 4.22,
+    "Mousse Cake": 4.21,
+    "Money Pot": 4.20,
+    "Stellar Rocket": 4.20,
+    "Spiced Wine": 4.17,
+    "Star Notepad": 4.14,
+    "Timeless Book": 4.07,
+    "Jack-in-the-Box": 3.98,
+    "Victory Medal": 3.97,
+    "Holiday Drink": 3.97,
+    "Mood Pack": 3.95,
+    "Happy Brownie": 3.91,
+    "Hypno Lollipop": 3.90,
+    "Fresh Socks": 3.90,
+    "Pet Snake": 3.75,
+    "Jester Hat": 3.75,
+    "Whip Cupcake": 3.68,
+    "Candy Cane": 3.68,
+    "Big Year": 3.68,
+    "Easter Egg": 3.66,
+    "Ice Cream": 3.65,
+    "Pool Float": 3.62,
+    "Xmas Stocking": 3.62,
+    "Instant Ramen": 3.60,
+    "Snake Box": 3.60,
+    "Lunar Snake": 3.58,
+    "Vice Cream": 3.57,
+    "Lol Pop": 3.56,
+    "Chill Flame": 2.91,
+}
+
+
+def _normal_name(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", value.lower().replace("’", "'")).strip("_")
+
+
+MARKET_USD_BY_SLUG = {_normal_name(name): value for name, value in _MARKET_USD.items()}
+
+
 def get_gift_catalog() -> list[dict]:
-    """Return deterministic cosmetic prices and art URLs for every listed gift."""
+    """Return gift art with market-based UAH floors, capped at 100,000 UAH."""
     items: list[dict] = []
     seen: set[str] = set()
     for name in GIFT_NAMES:
@@ -80,22 +227,37 @@ def get_gift_catalog() -> list[dict]:
         if slug in seen:
             continue
         seen.add(slug)
-        score = int(hashlib.sha256(slug.encode()).hexdigest()[:2], 16) % 100
-        if score < 55:
-            rarity, price_cents = "common", 1_500
-        elif score < 80:
-            rarity, price_cents = "rare", 3_000
-        elif score < 94:
-            rarity, price_cents = "epic", 6_000
+        market_usd = MARKET_USD_BY_SLUG.get(_normal_name(name))
+        if market_usd is not None:
+            uncapped_uah = market_usd * USD_UAH_RATE
+            price_uah = min(PRICE_CAP_UAH, int(round(uncapped_uah / 10) * 10))
+            price_basis = "market_floor"
+            market_ton = round(market_usd / 0.7559, 2)
+            capped = uncapped_uah > PRICE_CAP_UAH
         else:
-            rarity, price_cents = "legendary", 12_000
+            # A few artwork files are not separately listed on the tracked NFT
+            # markets. Keep them purchasable as cosmetics, but do not present a
+            # made-up marketplace valuation as real NFT pricing.
+            uncapped_uah = float(UNLISTED_VISUAL_PRICE_UAH)
+            price_uah = UNLISTED_VISUAL_PRICE_UAH
+            price_basis = "visual_only"
+            market_ton = None
+            capped = False
+        if price_uah < 500:
+            rarity = "common"
+        elif price_uah < 3_000:
+            rarity = "rare"
+        elif price_uah < 15_000:
+            rarity = "epic"
+        else:
+            rarity = "legendary"
         items.append({
             "key": hashlib.sha256(f"owerpass-gift:{slug}".encode()).hexdigest()[:24],
             "name": name,
             "emoji": "🎁",
             "stars": 0,
-            "price": price_cents / 100,
-            "price_cents": price_cents,
+            "price": float(price_uah),
+            "price_cents": int(price_uah * 100),
             "rarity": rarity,
             "sticker_file_id": f"cdn:{slug}",
             "image_url": _ASSET_BASE + quote(slug, safe="_") + ".webp",
@@ -106,5 +268,14 @@ def get_gift_catalog() -> list[dict]:
             "remaining_count": None,
             "personal_remaining_count": None,
             "background": {},
+            "price_basis": price_basis,
+            "market_priced": market_usd is not None,
+            "market_floor_usd": market_usd,
+            "market_floor_ton": market_ton,
+            "market_price_uah_uncapped": round(uncapped_uah, 2),
+            "price_capped": capped,
+            "market_checked_at": MARKET_CHECKED_AT if market_usd is not None else None,
+            "market_source": MARKET_SOURCE if market_usd is not None else None,
+            "market_source_url": MARKET_SOURCE_URL if market_usd is not None else None,
         })
     return items

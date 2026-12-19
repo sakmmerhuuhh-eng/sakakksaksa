@@ -103,30 +103,36 @@
   }
   function drawPlane(ctx, x, y, scale, pitch, propAngle, bank = 0) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(bank); ctx.scale(scale, scale);
-    // Exhaust trail and soft volumetric shadow.
-    const exhaust = ctx.createLinearGradient(-82, 0, -12, 0); exhaust.addColorStop(0, 'rgba(226,242,248,0)'); exhaust.addColorStop(1, 'rgba(238,247,255,.42)');
-    ctx.fillStyle = exhaust; ctx.beginPath(); ctx.moveTo(-85, -2); ctx.quadraticCurveTo(-50, -9, -18, -3); ctx.lineTo(-18, 3); ctx.quadraticCurveTo(-52, 5, -85, 2); ctx.fill();
-    ctx.save(); ctx.rotate(pitch);
-    // Tailplane and rudder.
-    const red = ctx.createLinearGradient(0, -25, 0, 25); red.addColorStop(0, '#ffb3a0'); red.addColorStop(.42, '#e84a4a'); red.addColorStop(1, '#761b2b');
-    ctx.fillStyle = '#9f2636'; ctx.strokeStyle = '#ffd0c5'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(-28, -2); ctx.lineTo(-45, -20); ctx.lineTo(-13, -9); ctx.lineTo(-7, -3); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-30, 2); ctx.lineTo(-43, 18); ctx.lineTo(-12, 9); ctx.lineTo(-7, 3); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-32, -1); ctx.lineTo(-26, -23); ctx.lineTo(-8, -9); ctx.lineTo(1, -4); ctx.lineTo(0, 4); ctx.lineTo(-10, 9); ctx.lineTo(-27, 22); ctx.closePath(); ctx.fillStyle = red; ctx.fill(); ctx.stroke();
-    // Main wing with airfoil shading.
-    ctx.beginPath(); ctx.moveTo(-12, -4); ctx.lineTo(-1, -17); ctx.lineTo(26, -27); ctx.lineTo(18, -5); ctx.lineTo(12, 0); ctx.lineTo(18, 5); ctx.lineTo(26, 27); ctx.lineTo(-1, 17); ctx.lineTo(-12, 4); ctx.closePath(); ctx.fillStyle = '#b72e3d'; ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-1, -17); ctx.lineTo(26, -27); ctx.lineTo(18, -5); ctx.closePath(); ctx.fillStyle = '#ff8b7e'; ctx.fill();
-    // Fuselage.
-    const fus = ctx.createLinearGradient(0, -7, 0, 8); fus.addColorStop(0, '#ffe2d8'); fus.addColorStop(.18, '#f46b5e'); fus.addColorStop(.55, '#d52f42'); fus.addColorStop(1, '#70182a');
-    ctx.beginPath(); ctx.moveTo(-38, 0); ctx.quadraticCurveTo(-25, -8, 12, -7); ctx.quadraticCurveTo(36, -5, 43, 0); ctx.quadraticCurveTo(34, 6, 12, 7); ctx.quadraticCurveTo(-25, 8, -38, 0); ctx.fillStyle = fus; ctx.fill(); ctx.strokeStyle = '#ffd2c9'; ctx.lineWidth = 1.3; ctx.stroke();
-    // Cockpit, panel lines and insignia.
-    ctx.fillStyle = '#aeeaff'; ctx.beginPath(); ctx.ellipse(12, -3.4, 8, 3, -.08, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,230,220,.65)'; ctx.lineWidth = .8; ctx.beginPath(); ctx.moveTo(-22, -5); ctx.lineTo(-20, 5); ctx.moveTo(-8, -6); ctx.lineTo(-7, 6); ctx.stroke();
-    ctx.fillStyle = '#f8e6d4'; ctx.beginPath(); ctx.arc(-17, 0, 2.2, 0, Math.PI * 2); ctx.fill();
-    // Landing gear.
-    ctx.strokeStyle = '#1b2730'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(4, 6); ctx.lineTo(8, 12); ctx.moveTo(8, 12); ctx.lineTo(13, 12); ctx.stroke(); ctx.fillStyle = '#121a23'; ctx.beginPath(); ctx.arc(13, 12, 2.3, 0, Math.PI * 2); ctx.fill();
-    // Spinning propeller.
-    ctx.translate(43, 0); ctx.rotate(propAngle); ctx.strokeStyle = '#d7e4ea'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(0, -13); ctx.quadraticCurveTo(3, -3, 0, 0); ctx.quadraticCurveTo(-3, 3, 0, 13); ctx.stroke(); ctx.restore(); ctx.restore();
+    const exhaust = ctx.createLinearGradient(-98,0,-18,0); exhaust.addColorStop(0,'rgba(139,205,255,0)'); exhaust.addColorStop(1,'rgba(207,239,255,.62)');
+    ctx.fillStyle=exhaust;ctx.beginPath();ctx.moveTo(-98,-3);ctx.quadraticCurveTo(-55,-9,-18,-3);ctx.lineTo(-18,3);ctx.quadraticCurveTo(-55,8,-98,3);ctx.fill();
+    ctx.save();ctx.rotate(pitch);
+    const red=ctx.createLinearGradient(0,-27,0,27);red.addColorStop(0,'#ff9f83');red.addColorStop(.35,'#e83b36');red.addColorStop(1,'#76182f');
+    ctx.lineCap='round';ctx.lineJoin='round';
+    // Tailplane and tall rudder.
+    ctx.fillStyle='#a92635';ctx.strokeStyle='#ffc0ae';ctx.lineWidth=1.4;
+    ctx.beginPath();ctx.moveTo(-30,-1);ctx.lineTo(-48,-19);ctx.lineTo(-17,-11);ctx.lineTo(-8,-3);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.moveTo(-30,2);ctx.lineTo(-46,17);ctx.lineTo(-15,10);ctx.lineTo(-8,3);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.moveTo(-33,0);ctx.lineTo(-29,-25);ctx.lineTo(-13,-15);ctx.lineTo(-8,-3);ctx.lineTo(-8,3);ctx.lineTo(-14,14);ctx.closePath();ctx.fillStyle=red;ctx.fill();ctx.stroke();
+    // Two red biplane wings, with small interplane struts.
+    ctx.fillStyle='#9f2637';ctx.beginPath();ctx.moveTo(-13,-20);ctx.lineTo(29,-24);ctx.lineTo(39,-20);ctx.lineTo(31,-14);ctx.lineTo(-12,-14);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle='#ff967c';ctx.fillRect(-7,-22,35,2);
+    ctx.fillStyle='#9c2335';ctx.beginPath();ctx.moveTo(-13,14);ctx.lineTo(31,14);ctx.lineTo(39,20);ctx.lineTo(29,24);ctx.lineTo(-13,20);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.fillStyle='#ff8a73';ctx.fillRect(-6,15,34,2);
+    ctx.strokeStyle='#ffd3c7';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-2,-14);ctx.lineTo(-2,14);ctx.moveTo(23,-14);ctx.lineTo(23,14);ctx.stroke();
+    // Fuselage, nose and engine cowling.
+    const fus=ctx.createLinearGradient(0,-8,0,9);fus.addColorStop(0,'#ffe2d7');fus.addColorStop(.18,'#f45b4e');fus.addColorStop(.56,'#d52e3e');fus.addColorStop(1,'#641629');
+    ctx.beginPath();ctx.moveTo(-39,0);ctx.quadraticCurveTo(-28,-9,13,-7);ctx.quadraticCurveTo(35,-6,46,0);ctx.quadraticCurveTo(34,7,12,8);ctx.quadraticCurveTo(-28,8,-39,0);ctx.fillStyle=fus;ctx.fill();ctx.strokeStyle='#ffc5b4';ctx.lineWidth=1.25;ctx.stroke();
+    ctx.fillStyle='#ffcf8a';ctx.beginPath();ctx.ellipse(42,0,5.5,5.5,0,0,Math.PI*2);ctx.fill();
+    // Cockpit and pilot silhouette.
+    ctx.fillStyle='#93e5ff';ctx.beginPath();ctx.ellipse(12,-4,8.3,3.4,-.1,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f8ffff';ctx.lineWidth=1;ctx.stroke();
+    ctx.fillStyle='#16243c';ctx.beginPath();ctx.arc(10,-8,3.1,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='rgba(255,229,217,.8)';ctx.lineWidth=.8;ctx.beginPath();ctx.moveTo(-22,-6);ctx.lineTo(-20,6);ctx.moveTo(-7,-7);ctx.lineTo(-6,7);ctx.stroke();
+    // Landing gear and wheels.
+    ctx.strokeStyle='#1a2737';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(3,7);ctx.lineTo(8,15);ctx.lineTo(20,15);ctx.stroke();
+    ctx.fillStyle='#111a2a';ctx.beginPath();ctx.arc(20,15,3.3,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#d3dfe7';ctx.lineWidth=.8;ctx.stroke();
+    // Spinning two-blade propeller.
+    ctx.translate(48,0);ctx.rotate(propAngle);ctx.strokeStyle='#f3f8ff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(0,-17);ctx.quadraticCurveTo(4,-3,0,0);ctx.quadraticCurveTo(-4,3,0,17);ctx.stroke();ctx.fillStyle='#fff4e4';ctx.beginPath();ctx.arc(0,0,3.2,0,Math.PI*2);ctx.fill();
+    ctx.restore();ctx.restore();
   }
   function drawOcean(ctx, w, h, t, waterY) {
     const sea = ctx.createLinearGradient(0, waterY, 0, h); sea.addColorStop(0, '#0e6783'); sea.addColorStop(.22, '#064a6b'); sea.addColorStop(1, '#041e39');
@@ -154,8 +160,11 @@
     const body = new T.Mesh(new T.CylinderGeometry(.23, .34, 3.25, 16, 1), bodyMat); body.rotation.z = Math.PI / 2; group.add(body);
     const nose = new T.Mesh(new T.ConeGeometry(.25, .75, 16), lightMat); nose.rotation.z = -Math.PI / 2; nose.position.x = 1.9; group.add(nose);
     const tailCone = new T.Mesh(new T.ConeGeometry(.2, .7, 12), darkMat); tailCone.rotation.z = Math.PI / 2; tailCone.position.x = -1.9; group.add(tailCone);
-    const wing = new T.Mesh(new T.BoxGeometry(1.75, .12, 4.1), bodyMat); wing.position.x = -.08; group.add(wing);
-    const wingHighlight = new T.Mesh(new T.BoxGeometry(1.2, .035, 3.2), lightMat); wingHighlight.position.set(.12,.08,0); group.add(wingHighlight);
+    const upperWing = new T.Mesh(new T.BoxGeometry(1.75, .12, 4.1), bodyMat); upperWing.position.set(-.08,.48,0); group.add(upperWing);
+    const lowerWing = new T.Mesh(new T.BoxGeometry(1.55, .12, 3.75), darkMat); lowerWing.position.set(-.12,-.34,0); group.add(lowerWing);
+    const wingHighlight = new T.Mesh(new T.BoxGeometry(1.2, .035, 3.2), lightMat); wingHighlight.position.set(.12,.55,0); group.add(wingHighlight);
+    const braceMat = new T.MeshStandardMaterial({color:0xffb4a2,metalness:.3,roughness:.42});
+    for (const z of [-1.35,1.35]) { const brace = new T.Mesh(new T.CylinderGeometry(.035,.035,.82,8),braceMat); brace.position.set(-.05,.06,z); group.add(brace); }
     const tail = new T.Mesh(new T.BoxGeometry(.82,.1,1.7),darkMat); tail.position.x=-1.45; group.add(tail);
     const fin = new T.Mesh(new T.BoxGeometry(.72,.78,.12),bodyMat); fin.position.set(-1.48,.38,0); group.add(fin);
     const canopy = new T.Mesh(new T.SphereGeometry(.36,16,12),glass); canopy.scale.set(1.5,.48,.78); canopy.position.set(.55,.28,0); group.add(canopy);
@@ -204,7 +213,7 @@
       const sun = new T.DirectionalLight(0xffe5d4, 2.35); sun.position.set(-28, 42, 55); scene.add(sun);
       const rim = new T.DirectionalLight(0x54d9f4, 1.35); rim.position.set(30, -18, 28); scene.add(rim);
       const aircraft = createPlaneModel(T, 0xc93643);
-      aircraft.scale.setScalar(10.8);
+      aircraft.scale.setScalar(16.2);
       scene.add(aircraft);
       const shadow = new T.Mesh(new T.CircleGeometry(1, 40), new T.MeshBasicMaterial({
         color: 0x071b2c, transparent: true, opacity: .22, depthWrite: false
@@ -228,7 +237,7 @@
           aircraft.position.set(x - stage.clientWidth / 2, stage.clientHeight / 2 - y, 0);
           aircraft.rotation.set(Math.PI * .34 + Number(state.bank || 0) * .32, 0, -pitch);
           aircraft.userData.prop.rotation.x = t * .07;
-          aircraft.scale.setScalar(state.landed ? 10.1 : 10.8);
+          aircraft.scale.setScalar(state.landed ? 15.2 : 16.2);
           const altitude = Math.max(0, Number(state.altitude || 0));
           shadow.position.set(x - stage.clientWidth / 2 + 5, stage.clientHeight / 2 - y - 22 - altitude * .15, -3);
           shadow.material.opacity = Math.max(.07, .23 - altitude * .003);
@@ -294,11 +303,12 @@
     root.innerHTML = shell('Aviamasters', 'Взлёт с платформы · бонусные облака · ракеты · посадка на авианосец', `
       <div class="px-speed"><span>СКОРОСТЬ АНИМАЦИИ</span>${[['0.65','Медленно'],['1','Норма'],['1.5','Быстро'],['2','Турбо']].map(([v,n]) => `<button type="button" data-speed="${v}" class="${v === '1' ? 'active' : ''}">${n} <b>${v}×</b></button>`).join('')}</div>
       <div class="avi-angle-panel"><div class="avi-angle-head"><label for="aviAngle">УГОЛ ВЗЛЁТА САМОЛЁТА</label><b><span id="aviAngleValue">42</span>°</b></div><input id="aviAngle" type="range" min="15" max="75" step="1" value="42"><div class="avi-angle-scale"><span>15° · ПОЛОГИЙ</span><span>45° · СРЕДНИЙ</span><span>75° · КРУТОЙ</span></div><small id="aviAngleHint">Выбери наклон до запуска. Для посадки нужно попасть в коридор ±6° с учётом ветра.</small></div>
-      <div class="px-flight px-flight-real avi-flight-scene"><canvas id="aviCanvas" aria-label="Самолёт взлетает с палубы, собирает бонусы и пытается сесть на авианосец"></canvas>
-        <div class="px-flight-hud"><div><small>ВЫСОТА</small><b id="aviAlt">0 м</b></div><div><small>ПРОЛЁТ</small><b id="aviDist">0%</b></div><div><small>БОНУСНЫЙ СЧЁТ</small><b id="aviCounter">—</b></div></div>
+      <div class="px-flight px-flight-real avi-flight-scene"><canvas id="aviCanvas" aria-label="Красный биплан взлетает с авианосца, собирает бонусные облака и пытается сесть на посадочную платформу"></canvas>
+        <div class="px-flight-hud"><div><small>ВЫСОТА</small><b id="aviAlt">0 м</b></div><div><small>РАССТОЯНИЕ</small><b id="aviDist">0%</b></div><div><small>МНОЖИТЕЛЬ</small><b id="aviCounter">—</b></div></div>
         <div class="avi-wind" id="aviWind">ВЕТЕР · ОЖИДАНИЕ</div>
+        <div class="avi-launch-wrap"><button class="avi-launch-button" id="aviPlay" type="button" aria-label="Запустить самолёт"><span class="avi-play-icon">▶</span><small>ВЗЛЁТ</small></button></div>
         <div class="px-flight-msg" id="aviMsg">Самолёт стоит на стартовой платформе. Выбери угол и ставку.</div>
-      </div>${betPanel()}<button class="px-primary" id="aviPlay">✈ ВЗЛЁТ</button><div class="px-log" id="aviLog">Облака дают ×2, ×5 и бонусы +2, +5. Столкновение с ракетой обрывает полёт. Без ракеты нужно попасть на посадочную палубу.</div>`);
+      </div>${betPanel()}<div class="px-log" id="aviLog">Облака дают ×2, ×5 и бонусы +2, +5. Столкновение с ракетой обрывает полёт. Без ракеты самолёт планирует к посадочной палубе: точная посадка — выигрыш, промах — проигрыш.</div>`);
     const canvas = $('aviCanvas'), fit = canvasFit(canvas), ctx = fit.ctx;
     const plane3D = createAvi3D(root.querySelector('.avi-flight-scene'));
     window.gsap?.from(root.querySelector('.px-shell'), { opacity: 0, y: 16, duration: .45, ease: 'power2.out' });
@@ -310,23 +320,33 @@
       p = clamp(p, 0, 1);
       return .745 - peakFor(a) * Math.sin(Math.PI * p) + driftFor(a, windDeg) * p * p + lift;
     };
-    const xAt = p => w * .18 + clamp(p, 0, 1) * (w * .62);
+    const xAt = p => w * .15 + clamp(p, 0, 1) * (w * .70);
     function addBurst(x, y, color, count = 18, power = 1) {
       if (reduced) return;
       for (let i = 0; i < count; i++) particles.push({x, y, vx: rand(-125,125)*power, vy: rand(-135,70)*power,
         life: rand(.42,1.05), max: 1.05, color, size: rand(1.5,4.2)});
     }
     function drawBonusCloud(x, y, label, t, active, collected) {
-      ctx.save(); ctx.translate(x, y); const pulse = 1 + Math.sin(t * .006 + x) * .055;
-      ctx.scale(pulse, pulse); ctx.shadowColor = active ? '#61ffc0' : '#a6dfff'; ctx.shadowBlur = active ? 24 : 11;
-      const grad = ctx.createLinearGradient(0,-22,0,18); grad.addColorStop(0,'#ffffff'); grad.addColorStop(.55,'#e3f7ff'); grad.addColorStop(1,'#8ab9d4');
-      ctx.fillStyle = grad; ctx.beginPath(); ctx.ellipse(0,2,30,12,0,0,Math.PI*2); ctx.ellipse(-14,-4,14,12,0,0,Math.PI*2); ctx.ellipse(4,-11,19,17,0,0,Math.PI*2); ctx.ellipse(20,-4,13,12,0,0,Math.PI*2); ctx.fill();
-      ctx.shadowBlur = 0; ctx.strokeStyle = active ? '#70ffd0' : '#f5fdff'; ctx.lineWidth = 1.4; ctx.stroke();
-      ctx.fillStyle = '#063047'; ctx.font = '1000 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label,0,1);
-      if (collected) { ctx.strokeStyle = '#baffdf'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0,0,37+Math.sin(t*.02)*4,0,Math.PI*2); ctx.stroke(); }
-      ctx.restore();
-    }
-    function drawRocket(x, y, t, active, hit) {
+    ctx.save(); ctx.translate(x, y);
+    const pulse = 1 + Math.sin(t * .006 + x) * .055;
+    ctx.scale(pulse, pulse);
+    const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 42);
+    glow.addColorStop(0, active ? 'rgba(117,255,231,.58)' : 'rgba(71,169,255,.48)');
+    glow.addColorStop(.55, active ? 'rgba(57,211,255,.20)' : 'rgba(38,123,255,.18)');
+    glow.addColorStop(1, 'rgba(32,101,255,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0,0,43,0,Math.PI*2); ctx.fill();
+    ctx.shadowColor = active ? '#79ffe0' : '#3eabff'; ctx.shadowBlur = active ? 30 : 18;
+    ctx.strokeStyle = active ? 'rgba(136,255,229,.72)' : 'rgba(92,184,255,.62)'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i=0;i<24;i++) { const a=i*Math.PI/12, r=i%2?27:37; const xx=Math.cos(a)*r, yy=Math.sin(a)*r; if(!i)ctx.moveTo(xx,yy);else ctx.lineTo(xx,yy); }
+    ctx.closePath(); ctx.stroke(); ctx.shadowBlur = 0;
+    ctx.font = '1000 27px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(4,16,57,.82)'; ctx.strokeText(label,0,1);
+    ctx.fillStyle = '#f8fdff'; ctx.shadowColor = '#8adfff'; ctx.shadowBlur = 13; ctx.fillText(label,0,1);
+    if (collected) { ctx.strokeStyle = '#baffdf'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0,0,43+Math.sin(t*.02)*4,0,Math.PI*2); ctx.stroke(); }
+    ctx.restore();
+  }
+  function drawRocket(x, y, t, active, hit) {
       ctx.save(); ctx.translate(x,y); ctx.rotate(.13 + Math.sin(t*.003+x)*.035);
       ctx.shadowColor = '#ff425e'; ctx.shadowBlur = active ? 26 : 14;
       const trail = ctx.createLinearGradient(-54,0,-5,0); trail.addColorStop(0,'rgba(255,65,82,0)'); trail.addColorStop(1,'rgba(255,111,76,.85)');
@@ -345,18 +365,23 @@
       ctx.restore();
     }
     function paintBackground(t) {
-      const sky = ctx.createLinearGradient(0,0,0,h); sky.addColorStop(0,'#0c2746'); sky.addColorStop(.38,'#4e8da9'); sky.addColorStop(.71,'#b8d1d8'); sky.addColorStop(1,'#d6e4e1');
+      const sky = ctx.createLinearGradient(0,0,0,h); sky.addColorStop(0,'#172267'); sky.addColorStop(.5,'#202f7f'); sky.addColorStop(1,'#1e3c8a');
       ctx.fillStyle = sky; ctx.fillRect(0,0,w,h);
-      const sun = ctx.createRadialGradient(w*.76,h*.17,2,w*.76,h*.17,h*.52); sun.addColorStop(0,'rgba(255,239,199,.52)'); sun.addColorStop(1,'rgba(255,239,199,0)'); ctx.fillStyle=sun;ctx.fillRect(0,0,w,h*.78);
-      for(let i=0;i<8;i++) drawCloud(ctx,((i*97-t*(.008+i*.0006))%(w+140)+w+140)%(w+140)-45,h*(.12+(i%4)*.095),.38+(i%3)*.13,.19+(i%2)*.09);
-      // Far sea line and islands.
-      ctx.fillStyle='rgba(23,72,91,.24)';ctx.beginPath();ctx.moveTo(0,h*.66);ctx.quadraticCurveTo(w*.18,h*.62,w*.34,h*.66);ctx.quadraticCurveTo(w*.56,h*.61,w*.77,h*.66);ctx.lineTo(w,h*.66);ctx.lineTo(w,h*.78);ctx.lineTo(0,h*.78);ctx.fill();
-      const waterY=h*.79; drawOcean(ctx,w,h,t,waterY);
-      ctx.fillStyle='rgba(223,247,255,.14)';ctx.fillRect(0,waterY-5,w,11);
-      // Two naval platforms: take-off deck on the left and landing deck on the right.
+      const blueGlow = ctx.createRadialGradient(w*.52,h*.42,8,w*.52,h*.42,h*.76); blueGlow.addColorStop(0,'rgba(71,111,226,.18)'); blueGlow.addColorStop(1,'rgba(14,25,91,0)'); ctx.fillStyle=blueGlow;ctx.fillRect(0,0,w,h*.88);
+      // The original arcade uses a deep-blue sky, not a realistic daylight gradient.
+      for(let i=0;i<5;i++){const yy=h*(.25+i*.085);ctx.save();ctx.globalAlpha=.07+(i%2)*.025;ctx.shadowColor='#6eaaff';ctx.shadowBlur=12;ctx.strokeStyle='#91b9ff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-15,yy+Math.sin(t*.001+i)*3);ctx.bezierCurveTo(w*.22,yy-7,w*.42,yy+6,w*.62,yy+1);ctx.stroke();ctx.restore();}
+      // Subtle AVIA MASTERS-style winged watermark.
+      ctx.save();ctx.translate(w*.5,h*.105);ctx.globalAlpha=.15;ctx.fillStyle='#a9c8ff';
+      for(let i=0;i<5;i++){ctx.fillRect(-126-i*3,-15+i*5,40+i*9,2);ctx.fillRect(86-i*6,-15+i*5,40+i*9,2);}
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='1000 25px system-ui';ctx.fillText('AVIA',0,-2);ctx.font='900 12px system-ui';ctx.fillText('MASTERS',0,18);ctx.restore();
+      // Far-off clouds and a low sea silhouette keep the focus on the plane.
+      for(let i=0;i<6;i++) drawCloud(ctx,((i*131-t*(.006+i*.0004))%(w+180)+w+180)%(w+180)-60,h*(.32+(i%4)*.09),.32+(i%3)*.12,.08+(i%2)*.045);
+      ctx.fillStyle='rgba(8,22,79,.35)';ctx.beginPath();ctx.moveTo(0,h*.72);ctx.quadraticCurveTo(w*.18,h*.67,w*.34,h*.72);ctx.quadraticCurveTo(w*.58,h*.68,w*.78,h*.73);ctx.lineTo(w,h*.71);ctx.lineTo(w,h*.82);ctx.lineTo(0,h*.82);ctx.fill();
+      const waterY=h*.80; drawOcean(ctx,w,h,t,waterY);
+      ctx.fillStyle='rgba(112,162,255,.17)';ctx.fillRect(0,waterY-5,w,11);
+      // Start and landing decks are visible as platforms at the bottom corners.
       drawCarrier(ctx,4,waterY-4,.67,1); drawCarrier(ctx,w-118,waterY-4,.67,1);
       drawDeckDetails(20,waterY-5,100); drawDeckDetails(w-105,waterY-5,100);
-      // Carrier approach lights.
       for(let i=0;i<6;i++){ctx.fillStyle=i%2?'#6ef4e1':'#ffe1a1';ctx.globalAlpha=.48+.35*Math.sin(t*.005+i);ctx.beginPath();ctx.arc(w-113+i*16,waterY-9,1.8,0,Math.PI*2);ctx.fill();}ctx.globalAlpha=1;
       return waterY;
     }
@@ -395,7 +420,7 @@
       ctx.restore();
       $('aviAlt').textContent=`${Math.max(0,Math.round((waterY-py)*2.2))} м`;
       $('aviDist').textContent=`${Math.round(p*100)}%`;
-      $('aviCounter').textContent=`${money(bet*multiplier)} ₴`;
+      $('aviCounter').textContent=`${multiplier.toFixed(2)}×`;
     }
     function applyEvent(ev) {
       const px=plane.x,py=plane.y;
@@ -416,11 +441,11 @@
     function resetFlight(r) {
       response=r;events=r.result?.events||[];processed=0;particles=[];elapsed=0;last=0;boostOffset=0;crashed=false;crashAt=0;crashElapsed=0;landingElapsed=0;missElapsed=0;
       wind=Number(r.result?.wind||0);flightAngle=Number(r.result?.angle||selectedAngle);multiplier=1;
-      running=true;$('aviAngle').disabled=true;$('aviPlay').disabled=true;$('aviPlay').textContent='ПОЛЁТ ИДЁТ';
+      running=true;$('aviAngle').disabled=true;$('aviPlay').disabled=true;$('aviPlay').innerHTML='<span class="avi-play-icon">✈</span><small>ПОЛЁТ ИДЁТ</small>';
       $('aviWind').textContent=`ВЕТЕР · ${wind>=0?'+':''}${wind.toFixed(1)}°`;
       $('aviMsg').className='px-flight-msg';$('aviMsg').textContent=`РАЗГОН · УГОЛ ${flightAngle}° · ВЕТЕР ${wind>=0?'+':''}${wind.toFixed(1)}°`;
       $('aviLog').textContent=`Раунд #${r.round_id||'—'} · траектория зафиксирована · хэш ${String(r.hash||'').slice(0,16)}…`;
-      $('aviCounter').textContent=`${money(bet*multiplier)} ₴`;tone(245,.22,'sawtooth',.045);haptic('medium');
+      $('aviCounter').textContent=`${multiplier.toFixed(2)}×`;tone(245,.22,'sawtooth',.045);haptic('medium');
     }
     function finish() {
       running=false;$('aviAngle').disabled=false;
@@ -434,7 +459,7 @@
         $('aviMsg').textContent=response?.result?.crashed?'САМОЛЁТ СБИТ · РАУНД ЗАВЕРШЁН':`ПРОМАХ · −${money(bet)} ₴`;$('aviMsg').classList.add('bad');$('aviLog').textContent=why;
         addBurst(plane.x,Math.min(h*.83,plane.y+12),'#ff805e',26,1.0);tone(112,.32,'sawtooth',.06);haptic('error');
       }
-      $('aviCounter').textContent=`${money(payout)} ₴`;$('aviPlay').disabled=false;$('aviPlay').textContent='↻ СЛЕДУЮЩИЙ ПОЛЁТ';syncBalance(response.balance);
+      $('aviCounter').textContent=`${Number(response?.multiplier||0).toFixed(2)}×`;$('aviPlay').disabled=false;$('aviPlay').innerHTML='<span class="avi-play-icon">↻</span><small>ЕЩЁ РАЗ</small>';syncBalance(response.balance);
     }
     function frame(ts) {
       if(dead)return;raf=requestAnimationFrame(frame);if(!last)last=ts;

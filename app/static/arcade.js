@@ -540,11 +540,15 @@ function activateGiftArt(root) {
 }
 function rarityName(r) { return ({common:'ОБЫЧНЫЙ',rare:'РЕДКИЙ',epic:'ЭПИЧЕСКИЙ',legendary:'ЛЕГЕНДАРНЫЙ'})[r] || 'КОЛЛЕКЦИОННЫЙ'; }
 function giftShopCard(g) {
-  return `<article class="gshop-card rarity-${esc(g.rarity || 'common')}">${giftArt(g)}<div class="gshop-info"><span class="gshop-rarity">${rarityName(g.rarity)}</span><b>${esc(g.name || 'Telegram Gift')}</b><small>Изображение Telegram-подарка · внутриигровая цена</small><strong>${fmt(g.price)} ${U}</strong><button type="button" data-gift-buy="${esc(g.key)}">Купить за ${fmt(g.price)} ${U}</button>${g.owned ? `<em>В коллекции: ${g.owned}</em>` : ''}</div></article>`;
+  const priceNote = g.market_priced
+    ? `Floor коллекции · ${fmt(g.market_floor_usd)} USD${g.price_capped ? ' · лимит 100 000 ₴' : ''}`
+    : 'Визуальный предмет · рыночный floor не найден';
+  return `<article class="gshop-card rarity-${esc(g.rarity || 'common')}">${giftArt(g)}<div class="gshop-info"><span class="gshop-rarity">${g.market_priced ? 'MARKET FLOOR' : rarityName(g.rarity)}</span><b>${esc(g.name || 'Telegram Gift')}</b><small>${priceNote}</small><strong>${fmt(g.price)} ${U}</strong><button type="button" data-gift-buy="${esc(g.key)}">Купить за ${fmt(g.price)} ${U}</button>${g.owned ? `<em>В коллекции: ${g.owned}</em>` : ''}</div></article>`;
 }
 function giftInventoryCard(g) {
   const equipped = Number(g.equipped_slot) >= 0;
-  return `<article class="gshop-card rarity-${esc(g.rarity || 'common')} ${equipped ? 'is-equipped' : ''}" data-inventory-card="${g.id}">${giftArt(g)}<div class="gshop-info"><span class="gshop-rarity">${rarityName(g.rarity)}</span><b>${esc(g.name || 'Подарок')}</b><small>Цена покупки: ${fmt(g.price)} ${U}</small>${equipped ? `<em>В профиле · слот ${Number(g.equipped_slot)+1}</em>` : `<select class="gshop-slot" data-gift-slot="${g.id}" aria-label="Слот профиля"><option value="0">Слот профиля 1</option><option value="1">Слот профиля 2</option><option value="2">Слот профиля 3</option></select>`}<button type="button" data-gift-equip="${g.id}" data-slot="${equipped ? -1 : 0}">${equipped ? 'Снять с профиля' : 'Поставить в профиль'}</button></div></article>`;
+  const valueNote = g.market_priced ? `Ориентир floor: ${fmt(g.price)} ${U}` : `Внутренняя стоимость: ${fmt(g.price)} ${U}`;
+  return `<article class="gshop-card rarity-${esc(g.rarity || 'common')} ${equipped ? 'is-equipped' : ''}" data-inventory-card="${g.id}">${giftArt(g)}<div class="gshop-info"><span class="gshop-rarity">${rarityName(g.rarity)}</span><b>${esc(g.name || 'Подарок')}</b><small>${valueNote} · куплено за ${fmt(g.paid_price ?? g.price)} ${U}</small>${equipped ? `<em>В профиле · слот ${Number(g.equipped_slot)+1}</em>` : `<select class="gshop-slot" data-gift-slot="${g.id}" aria-label="Слот профиля"><option value="0">Слот профиля 1</option><option value="1">Слот профиля 2</option><option value="2">Слот профиля 3</option></select>`}<button type="button" data-gift-equip="${g.id}" data-slot="${equipped ? -1 : 0}">${equipped ? 'Снять с профиля' : 'Поставить в профиль'}</button></div></article>`;
 }
 async function loadGiftShopData() {
   const [shop, inventory] = await Promise.all([get('gift-catalog'), get('gift-inventory')]);
@@ -552,7 +556,7 @@ async function loadGiftShopData() {
 }
 function giftsGame(root) {
   let dead = false, tab = 'shop', data = null, search = '';
-  root.innerHTML = `<section class="gshop-head"><div class="eyebrow">COLLECTIBLE GIFT ART</div><h3>Подарки для профиля</h3><p>Покупай изображения коллекционных подарков за баланс магазина, собирай коллекцию и выставляй до трёх предметов в профиле. Это внутриигровые предметы, не передача NFT в Telegram.</p><div class="gshop-wallet">БАЛАНС <b id="giftShopBalance">—</b></div></section><div class="gshop-tabs"><button type="button" data-gift-tab="shop" class="active">Магазин</button><button type="button" data-gift-tab="collection">Моя коллекция <i id="giftOwnCount">0</i></button></div><div class="gshop-search"><input id="giftSearch" type="search" placeholder="Найти подарок…"><span id="giftCatalogCount"></span></div><div id="giftShopGrid"><div class="casino-empty">Загружаем коллекцию подарков…</div></div><div class="gshop-note">Коллекционные, дополнительные и обычные визуальные дизайны из публичной библиотеки. Покупай за баланс, выставляй до трёх изображений в профиль и используй предметы в апгрейдере. Это косметика внутри приложения, не операции с Telegram NFT.</div>`;
+  root.innerHTML = `<section class="gshop-head"><div class="eyebrow">COLLECTIBLE GIFT ART</div><h3>Подарки для профиля</h3><p>Покупай изображения коллекционных подарков за баланс магазина, собирай коллекцию и выставляй до трёх предметов в профиле. Это внутриигровые предметы, не передача NFT в Telegram.</p><div class="gshop-wallet">БАЛАНС <b id="giftShopBalance">—</b></div></section><div class="gshop-tabs"><button type="button" data-gift-tab="shop" class="active">Магазин</button><button type="button" data-gift-tab="collection">Моя коллекция <i id="giftOwnCount">0</i></button></div><div class="gshop-search"><input id="giftSearch" type="search" placeholder="Найти подарок…"><span id="giftCatalogCount"></span></div><div id="giftShopGrid"><div class="casino-empty">Загружаем коллекцию подарков…</div></div><div class="gshop-note">Цены привязаны к минимальному floor коллекций на рынке (снимок 19.12.2026) и пересчитаны в гривну по курсу НБУ на 20.12.2026. Floor — ориентир коллекции: конкретная модель, фон и номер NFT могут стоить иначе. Это игровые изображения, не передача NFT в Telegram.</div>`;
   const grid = $('giftShopGrid');
   function render() {
     if (!data || dead) return;
@@ -566,7 +570,7 @@ function giftsGame(root) {
     } else {
       const items = data.shop.items.filter(g => !search || `${g.name} ${g.emoji} ${g.rarity}`.toLowerCase().includes(search));
       $('giftCatalogCount').textContent = `${data.shop.items.length} дизайнов`;
-      const catalogNote = root.querySelector('.gshop-note'); if (catalogNote) catalogNote.textContent = `${data.shop.items.length} изображений подарков. Цена внутриигровая; покупки и апгрейды не затрагивают Telegram-аккаунт.`;
+      const catalogNote = root.querySelector('.gshop-note'); if (catalogNote) { const priced = data.shop.items.filter(g => g.market_priced).length; const visual = data.shop.items.length - priced; catalogNote.innerHTML = `${data.shop.items.length} изображений: ${priced} дизайнов имеют рыночный floor, ${visual} доступны как визуальные предметы без найденной рыночной цены. Снимок рынка: 19.12.2026; пересчёт в ₴ по курсу НБУ на 20.12.2026. Это floor всей коллекции, а не точная цена конкретного NFT: модель, фон и номер меняют стоимость. <a href="https://fawristars.com/en/telegram-gift-price/" target="_blank" rel="noopener noreferrer">Источник рыночных цен</a>. Покупки и апгрейды действуют только внутри игры.`; }
       grid.innerHTML = items.length ? `<div class="gshop-grid">${items.map(giftShopCard).join('')}</div>` : '<div class="casino-empty">Ничего не найдено.</div>';
     }
     activateGiftArt(grid);
@@ -607,46 +611,84 @@ function giftsGame(root) {
 
 /* ---------- Внутриигровой апгрейдер коллекции ---------- */
 function upgraderGame(root) {
-  let dead = false, data = null, sourceId = 0, targetKey = '', busy = false;
-  root.innerHTML = `<section class="gshop-head upgrade-head"><div class="eyebrow">COLLECTIBLE WORKSHOP</div><h3>Gift Upgrader</h3><p>Выбери свой предмет и подарок, в который хочешь его улучшить. При неудаче исходный игровой предмет сгорает; реальные Telegram-подарки не затрагиваются.</p></section><div id="upgradeWallet" class="gshop-wallet">БАЛАНС <b>—</b></div><div class="upgrade-pick-grid"><section><h4>1 · Что улучшаем?</h4><div id="upgradeSources" class="upgrade-items"><div class="casino-empty">Загружаем коллекцию…</div></div></section><section><h4>2 · Цель апгрейда</h4><div id="upgradeTargets" class="upgrade-items"><div class="casino-empty">Загружаем подарки…</div></div></section></div><div class="upgrade-machine"><div class="upgrade-machine-top"><span>CHANCE</span><b id="upgradeChance">—</b></div><div id="upgradeResult" class="upgrade-result">Выбери исходный предмет и целевой подарок</div><button type="button" id="upgradeRun" class="px-primary" disabled>УЛУЧШИТЬ ПРЕДМЕТ</button><small class="upgrade-warning">Шанс считается сервером. Неудача удаляет только игровой предмет из этой коллекции.</small></div>`;
+  let dead = false, data = null, sourceId = 0, targetKey = '', busy = false, resultMarkup = '';
+  root.innerHTML = `<section class="upgrade-visual-shell">
+    <header class="upgrade-visual-head"><div><div class="eyebrow">COLLECTIBLE WORKSHOP</div><h3>Апгрейд <span>›</span></h3></div><button type="button" class="upgrade-shop-link" data-arc="gifts">🛒 <b>Со встроенным магазином</b></button></header>
+    <div id="upgradeWallet" class="gshop-wallet">БАЛАНС <b>—</b></div>
+    <div class="upgrade-showcase">
+      <section class="upgrade-choice"><small>ТВОЙ ПРЕДМЕТ</small><div id="upgradeSourceCard" class="upgrade-picked"><div class="upgrade-empty-art">?</div><b>Выбери подарок</b></div><label for="upgradeSourceSelect">Исходный подарок</label><select id="upgradeSourceSelect" class="upgrade-select"><option value="">Нет предметов</option></select></section>
+      <div class="upgrade-chance-wrap"><div id="upgradeDial" class="upgrade-dial" style="--upgrade-chance:0%"><div><small>ШАНС</small><b id="upgradeChance">—%</b></div></div><span>Шанс успеха</span></div>
+      <section class="upgrade-choice"><small>ЖЕЛАЕМАЯ ЦЕЛЬ</small><div id="upgradeTargetCard" class="upgrade-picked"><div class="upgrade-empty-art">✦</div><b>Выбери цель</b></div><label for="upgradeTargetSelect">Во что улучшить</label><select id="upgradeTargetSelect" class="upgrade-select"><option value="">Загрузка…</option></select></section>
+    </div>
+    <div class="upgrade-machine"><div id="upgradeResult" class="upgrade-result">Выбери предмет слева и цель справа</div><button type="button" id="upgradeRun" class="upgrade-run" disabled>УЛУЧШИТЬ ПРЕДМЕТ</button><small class="upgrade-warning">При неудаче исходный игровой предмет сгорает. Расчёт выполняется сервером; реальные Telegram-подарки и NFT-кошелёк не затрагиваются.</small></div>
+  </section>`;
   function chance() {
     const src = data?.inventory.items.find(x => x.id === sourceId), target = data?.shop.items.find(x => x.key === targetKey);
     if (!src || !target) return 0;
-    return Math.min(90, Math.max(3, Math.floor(src.price / target.price * 80)));
+    return Math.min(90, Math.max(3, Math.floor(Number(src.price) / Math.max(1, Number(target.price)) * 90)));
+  }
+  function preview(item, emptyText) {
+    if (!item) return `<div class="upgrade-picked-empty"><div class="upgrade-empty-art">✦</div><b>${emptyText}</b></div>`;
+    return `<div class="upgrade-picked-art">${giftArt(item, 'upgrade-product-art')}</div><b>${esc(item.name)}</b><strong>★ ${fmt(item.price)} ${U}</strong>${item.price_capped ? '<small>Цена ограничена лимитом</small>' : ''}`;
   }
   function render() {
     if (!data || dead) return;
+    const src = data.inventory.items.find(x => x.id === sourceId), target = data.shop.items.find(x => x.key === targetKey);
     $('upgradeWallet').innerHTML = `БАЛАНС <b>${fmt(data.inventory.balance)} ${U}</b>`;
-    $('upgradeSources').innerHTML = data.inventory.items.length ? data.inventory.items.map(g => `<button type="button" class="upgrade-item ${sourceId === g.id ? 'selected' : ''}" data-upgrade-source="${g.id}">${giftArt(g)}<span>${esc(g.name)}</span><small>${fmt(g.price)} ${U}</small></button>`).join('') : '<div class="casino-empty">Сначала купи подарок в магазине.</div>';
-    $('upgradeTargets').innerHTML = data.shop.items.map(g => `<button type="button" class="upgrade-item ${targetKey === g.key ? 'selected' : ''}" data-upgrade-target="${esc(g.key)}">${giftArt(g)}<span>${esc(g.name)}</span><small>${fmt(g.price)} ${U}</small></button>`).join('');
-    $('upgradeChance').textContent = sourceId && targetKey ? `${chance()}%` : '—';
-    $('upgradeRun').disabled = !(sourceId && targetKey) || busy;
+    $('upgradeSourceCard').innerHTML = preview(src, 'Выбери подарок');
+    $('upgradeTargetCard').innerHTML = preview(target, 'Выбери цель');
+    $('upgradeSourceSelect').innerHTML = data.inventory.items.length
+      ? data.inventory.items.map(g => `<option value="${g.id}" ${sourceId === g.id ? 'selected' : ''}>${esc(g.name)} · ${fmt(g.price)} ${U}</option>`).join('')
+      : '<option value="">Нет предметов в коллекции</option>';
+    $('upgradeTargetSelect').innerHTML = data.shop.items.map(g => `<option value="${esc(g.key)}" ${targetKey === g.key ? 'selected' : ''}>${esc(g.name)} · ${fmt(g.price)} ${U}</option>`).join('');
+    const p = chance();
+    $('upgradeChance').textContent = sourceId && targetKey ? `${p}%` : '—%';
+    $('upgradeDial').style.setProperty('--upgrade-chance', `${p}%`);
+    $('upgradeRun').disabled = !(src && target) || busy;
+    $('upgradeRun').textContent = busy ? 'АПГРЕЙД…' : 'УЛУЧШИТЬ ПРЕДМЕТ';
+    if (!busy) $('upgradeResult').innerHTML = resultMarkup || 'Выбери предмет и цель. Чем ближе стоимость предметов, тем выше шанс.';
     activateGiftArt(root);
   }
-  async function reload() { try { const [shop, inventory] = await Promise.all([get('gift-catalog'), get('gift-inventory')]); data = {shop, inventory}; render(); } catch (e) { if (!dead) $('upgradeSources').innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; } }
+  async function reload() {
+    try {
+      const [shop, inventory] = await Promise.all([get('gift-catalog'), get('gift-inventory')]);
+      data = {shop, inventory};
+      if (!sourceId && inventory.items.length) sourceId = inventory.items[0].id;
+      if (!targetKey && shop.items.length) {
+        const source = inventory.items.find(x => x.id === sourceId);
+        const preferred = source && shop.items.find(g => Number(g.price) >= Number(source.price) * 1.3);
+        targetKey = (preferred || shop.items.reduce((best, g) => !best || Number(g.price) > Number(best.price) ? g : best, null))?.key || '';
+      }
+      render();
+    } catch (e) { if (!dead) $('upgradeSourceCard').textContent = e.message; }
+  }
+  root.addEventListener('change', e => {
+    if (e.target.id === 'upgradeSourceSelect') { sourceId = Number(e.target.value) || 0; resultMarkup = ''; render(); }
+    if (e.target.id === 'upgradeTargetSelect') { targetKey = e.target.value; resultMarkup = ''; render(); }
+  });
   root.addEventListener('click', async e => {
-    const src = e.target.closest('[data-upgrade-source]');
-    const target = e.target.closest('[data-upgrade-target]');
-    if (src) { sourceId = Number(src.dataset.upgradeSource); render(); return; }
-    if (target) { targetKey = target.dataset.upgradeTarget; render(); return; }
-    if (e.target.closest('#upgradeRun') && !busy && sourceId && targetKey) {
-      busy = true; render(); $('upgradeResult').classList.add('rolling'); $('upgradeResult').textContent = 'РУЛЕТКА АПГРЕЙДА…';
-      try {
-        const result = await api('/api/arcade/gift-upgrade', { method:'POST', body:JSON.stringify({request_id:giftRequestId(), source_id:sourceId, target_key:targetKey}) });
-        await sleep(reduced ? 120 : 1900);
-        if (dead) return;
-        $('upgradeResult').classList.remove('rolling');
-        if (result.success && result.item) {
-          $('upgradeResult').innerHTML = `<div class="upgrade-win">${giftArt(result.item, 'upgrade-result-art')}<b>АПГРЕЙД УДАЛСЯ!</b><span>${esc(result.item.name)} · шанс ${fmt(result.chance)}%</span></div>`;
-          tone(880,.24,'triangle',.06); hap('success');
-        } else {
-          $('upgradeResult').innerHTML = `<div class="upgrade-fail"><b>НЕ ПОЛУЧИЛОСЬ</b><span>${esc(result.source_name)} сгорел · шанс был ${fmt(result.chance)}%</span></div>`;
-          tone(115,.3,'sawtooth',.05); hap('error');
-        }
-        const [shop, inventory] = await Promise.all([get('gift-catalog'), get('gift-inventory')]); data = {shop, inventory}; sourceId = 0; targetKey = ''; render(); activateGiftArt($('upgradeResult'));
-      } catch (err) { $('upgradeResult').classList.remove('rolling'); $('upgradeResult').textContent = err.message; }
-      finally { busy = false; render(); }
-    }
+    if (!e.target.closest('#upgradeRun') || busy || !sourceId || !targetKey) return;
+    busy = true; resultMarkup = ''; render();
+    $('upgradeResult').classList.add('rolling'); $('upgradeDial').classList.add('rolling'); $('upgradeResult').textContent = 'АПГРЕЙД ЗАПУЩЕН…';
+    try {
+      const result = await api('/api/arcade/gift-upgrade', { method:'POST', body:JSON.stringify({request_id:giftRequestId(), source_id:sourceId, target_key:targetKey}) });
+      await sleep(reduced ? 120 : 1750);
+      if (dead) return;
+      $('upgradeResult').classList.remove('rolling'); $('upgradeDial').classList.remove('rolling');
+      if (result.success && result.item) {
+        resultMarkup = `<div class="upgrade-win">${giftArt(result.item, 'upgrade-result-art')}<b>АПГРЕЙД УДАЛСЯ!</b><span>${esc(result.item.name)} · шанс ${fmt(result.chance)}%</span></div>`;
+        tone(880,.24,'triangle',.06); hap('success');
+      } else {
+        resultMarkup = `<div class="upgrade-fail"><b>НЕ ПОЛУЧИЛОСЬ</b><span>${esc(result.source_name)} сгорел · шанс был ${fmt(result.chance)}%</span></div>`;
+        tone(115,.3,'sawtooth',.05); hap('error');
+      }
+      const [shop, inventory] = await Promise.all([get('gift-catalog'), get('gift-inventory')]);
+      data = {shop, inventory}; sourceId = 0; targetKey = '';
+      render(); activateGiftArt($('upgradeResult'));
+    } catch (err) {
+      $('upgradeResult').classList.remove('rolling'); $('upgradeDial').classList.remove('rolling'); resultMarkup = `<div class="upgrade-fail">${esc(err.message)}</div>`;
+      if (!dead) render();
+    } finally { busy = false; if (!dead) render(); }
   });
   reload();
   return { destroy() { dead = true; }, danger: () => busy };

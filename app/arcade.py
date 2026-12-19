@@ -572,23 +572,32 @@ def make_arcade_router(auth_user) -> APIRouter:
         """Публичный каталог визуальных подарков для внутриигровой коллекции."""
         return get_gift_catalog()
 
-    def _gift_item_view(item: UserGift) -> dict:
+    def _gift_item_view(item: UserGift, catalog_by_key: dict | None = None) -> dict:
         sticker = item.sticker_file_id or ""
         image_url = (f"https://cdn.jsdelivr.net/gh/ssamy2/TG_Photos@main/webp/by_name/{sticker[4:]}.webp"
                      if sticker.startswith("cdn:") else "")
+        current = (catalog_by_key or {}).get(item.gift_key) or {}
         return {"id": item.id, "key": item.gift_key, "name": item.gift_name,
-                "price": item.price / 100, "rarity": item.rarity,
+                # Show current collection-floor valuation in the UI, but preserve
+                # the original paid amount separately for the user's history.
+                "price": float(current.get("price", item.price / 100)),
+                "paid_price": item.price / 100,
+                "rarity": current.get("rarity", item.rarity),
+                "market_priced": bool(current.get("market_priced", False)),
+                "market_floor_usd": current.get("market_floor_usd"),
+                "price_capped": bool(current.get("price_capped", False)),
                 "sticker_file_id": sticker, "image_url": image_url,
                 "animated": bool(item.sticker_animated),
                 "equipped_slot": item.equipped_slot,
                 "created_at": item.created_at.isoformat() if item.created_at else ""}
 
     async def _gift_inventory(uid: int):
+        catalog_by_key = {x["key"]: x for x in await _gift_catalog()}
         async with SessionLocal() as db:
             rows = (await db.execute(select(UserGift).where(
                 UserGift.user_id == uid, UserGift.state == "owned").order_by(UserGift.created_at.desc(), UserGift.id.desc()))).scalars().all()
             balance = await _bal(db, uid)
-        return {"items": [_gift_item_view(x) for x in rows], "balance": balance / 100}
+        return {"items": [_gift_item_view(x, catalog_by_key) for x in rows], "balance": balance / 100}
 
     def _gift_request_id(data: dict) -> str:
         value = str(data.get("request_id") or "")
@@ -637,7 +646,7 @@ def make_arcade_router(auth_user) -> APIRouter:
                 db.add(item)
                 await db.flush()
                 balance = await _bal(db, uid)
-                result = {"ok": True, "item": _gift_item_view(item), "balance": balance / 100}
+                result = {"ok": True, "item": _gift_item_view(item, {x["key"]: x for x in catalog}), "balance": balance / 100}
                 db.add(GiftAction(user_id=uid, request_id=request_id, action="buy",
                                   details=json.dumps(result, ensure_ascii=False), created_at=utcnow()))
             return result
@@ -688,7 +697,9 @@ def make_arcade_router(auth_user) -> APIRouter:
                                                                  UserGift.state == "owned").with_for_update())
                 if not source:
                     raise HTTPException(404, "Предмет уже использован или отсутствует.")
-                chance = min(9000, max(300, int(source.price * 8000 / max(1, target["price_cents"]))))
+                source_market = next((x for x in catalog if x["key"] == source.gift_key), None)
+                source_value_cents = int(source_market["price_cents"]) if source_market else int(source.price)
+                chance = min(9000, max(300, int(source_value_cents * 9000 / max(1, target["price_cents"]))))
                 success = secrets.randbelow(10_000) < chance
                 source.state = "burned"
                 source.equipped_slot = -1
@@ -701,7 +712,7 @@ def make_arcade_router(auth_user) -> APIRouter:
                     await db.flush()
                 result = {"ok": True, "success": success, "chance": round(chance / 100, 2),
                           "source_name": source.gift_name, "target_name": target["name"],
-                          "item": _gift_item_view(upgraded) if upgraded else None,
+                          "item": _gift_item_view(upgraded, {x["key"]: x for x in catalog}) if upgraded else None,
                           "balance": (await _bal(db, uid)) / 100}
                 db.add(GiftAction(user_id=uid, request_id=request_id, action="upgrade",
                                   details=json.dumps(result, ensure_ascii=False), created_at=utcnow()))
