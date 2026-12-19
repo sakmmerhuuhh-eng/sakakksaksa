@@ -288,3 +288,60 @@
 .crash-mul{top:68%;font-size:48px}
 .crash-sub{top:calc(68% + 54px)}
 @media(prefers-reduced-motion:reduce){.arc-seg button,.arc-two button,.coin-ladder span,.dice-num,.tile{transition:opacity 120ms ease!important}}
+
+/* ===== OWERPASS: cinematic 3D crash cockpit ===== */
+.crash-stage{height:clamp(290px,54vw,390px)!important;min-height:290px;isolation:isolate;overflow:hidden!important;border:1px solid rgba(131,190,255,.25)!important;background:radial-gradient(ellipse at 72% 18%,#24518a88 0,transparent 36%),radial-gradient(ellipse at 18% 100%,#0a9c9a33 0,transparent 48%),linear-gradient(145deg,#07101f 0%,#0b1930 48%,#080d19 100%)!important;box-shadow:0 28px 75px #0009,inset 0 1px #ffffff16,inset 0 -25px 60px #02061188!important}
+.crash-stage:before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(115deg,transparent 12%,#ffffff08 28%,transparent 44%),radial-gradient(ellipse at 50% 115%,#43d8c322,transparent 55%);mix-blend-mode:screen}
+.crash-stage canvas{z-index:0;opacity:.9}
+.crash-world{position:absolute;inset:0;z-index:1;overflow:hidden;pointer-events:none;perspective:900px;transform-style:preserve-3d}
+.crash-nebula{position:absolute;width:54%;height:65%;border-radius:50%;filter:blur(34px);opacity:.24;mix-blend-mode:screen;animation:nebula-breathe 7s ease-in-out infinite alternate}
+.nebula-a{top:-18%;right:-10%;background:radial-gradient(circle,#4e8fff,transparent 68%)}.nebula-b{bottom:-34%;left:-14%;background:radial-gradient(circle,#16d6bb,transparent 70%);animation-delay:-3s}
+.crash-orbit{position:absolute;width:180px;height:65px;left:65%;top:48%;border:1px solid #8cc8ff35;border-radius:50%;transform:translate(-50%,-50%) rotateX(68deg) rotateZ(-24deg);box-shadow:0 0 24px #62b9ff17,inset 0 0 18px #62b9ff13;animation:orbit-drift 14s linear infinite}
+.orbit-b{width:245px;height:92px;left:64%;top:48%;transform:translate(-50%,-50%) rotateX(72deg) rotateZ(32deg);border-color:#e8c77b25;animation-duration:21s;animation-direction:reverse}
+.crash-rocket-3d{position:absolute;left:50%;top:56%;width:112px;height:112px;z-index:4;transform:translate(-50%,-50%) rotate(var(--flight-angle,-35deg));transform-style:preserve-3d;filter:drop-shadow(0 16px 18px #0009);transition:opacity .12s}
+.crash-rocket-3d.is-hidden{opacity:0}
+.rocket-body{position:absolute;left:39px;top:23px;width:34px;height:67px;border-radius:48% 48% 30% 30%;background:linear-gradient(90deg,#71849c 0%,#f5f8ff 19%,#b7c7db 45%,#ffffff 61%,#61748d 100%);border:1px solid #ffffffa8;box-shadow:inset -5px 0 8px #1b2a42a8,inset 3px 0 5px #fff,0 0 22px #8fcaff45;transform:translateZ(10px)}
+.rocket-nose{position:absolute;left:39px;top:5px;width:34px;height:36px;border-radius:50% 50% 10% 10%;background:linear-gradient(90deg,#a7bdd7,#fff 38%,#d8e8fa 70%,#627c9d);clip-path:polygon(50% 0,100% 100%,0 100%);filter:drop-shadow(0 0 7px #b4dcff88);transform:translateZ(12px)}
+.rocket-window{position:absolute;left:8px;top:18px;width:18px;height:18px;border-radius:50%;border:3px solid #e5f2ff;background:radial-gradient(circle at 35% 30%,#e8ffff,#4e9ec9 40%,#173b62 75%);box-shadow:0 0 13px #8de8ff}
+.rocket-band{position:absolute;left:0;right:0;top:45px;height:5px;background:linear-gradient(90deg,#b18a4d,#ffe4a0,#a97832);box-shadow:0 0 8px #f7d28a88}
+.rocket-fin{position:absolute;top:61px;width:28px;height:36px;background:linear-gradient(130deg,#dbe7f7,#667c99 55%,#283b56);clip-path:polygon(45% 0,100% 100%,0 82%);border:1px solid #ffffff77;transform:translateZ(4px)}
+.fin-left{left:20px;transform:translateZ(4px) rotate(-12deg)}.fin-right{right:20px;transform:translateZ(4px) scaleX(-1) rotate(-12deg)}
+.rocket-engine{position:absolute;left:45px;top:84px;width:22px;height:36px;transform:translateZ(6px);filter:drop-shadow(0 0 11px #ff9e45)}
+.rocket-engine i,.rocket-engine b{position:absolute;left:2px;top:0;width:18px;height:35px;border-radius:50% 50% 70% 70%;background:linear-gradient(180deg,#fff8b4 0%,#ffd15e 25%,#ff7b38 62%,#ed3d66 100%);clip-path:polygon(10% 0,90% 0,100% 40%,50% 100%,0 40%);animation:rocket-flame .12s ease-in-out infinite alternate}
+.rocket-engine b{left:6px;top:2px;width:10px;height:26px;background:linear-gradient(#fff,#b9f6ff 35%,#57baff 90%);animation-delay:-.07s}
+.rocket-aura{position:absolute;left:18px;top:18px;width:76px;height:76px;border-radius:50%;background:radial-gradient(circle,#80d9ff21,transparent 70%);filter:blur(5px);transform:translateZ(-10px);animation:aura-pulse 1.2s ease-in-out infinite alternate}
+.crash-explosion-3d{position:absolute;z-index:5;width:20px;height:20px;left:50%;top:50%;opacity:0;transform:translate(-50%,-50%) scale(.1);transform-style:preserve-3d;pointer-events:none}
+.crash-explosion-3d.is-active{opacity:1;animation:supernova .9s cubic-bezier(.12,.7,.18,1) both}
+.crash-explosion-3d:before,.crash-explosion-3d:after{content:"";position:absolute;inset:-25px;border-radius:50%;border:5px solid #ffca71;box-shadow:0 0 24px #ff9e43,0 0 70px #ff572d,inset 0 0 22px #fff2a2;transform:rotateX(68deg) scale(1.2)}
+.crash-explosion-3d:after{inset:-48px;border-width:2px;border-color:#7bdcff;box-shadow:0 0 30px #56cfff;transform:rotateY(70deg) scale(1.3)}
+.crash-explosion-3d i{position:absolute;left:0;top:0;width:46px;height:46px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff9bf 0,#ffcf67 24%,#ff6b35 58%,#d72f5b 78%,transparent 80%);box-shadow:0 0 35px #ff8a42;transform:translate3d(calc(-50% + var(--dx, 0px)),calc(-50% + var(--dy, 0px)),24px)}
+.crash-explosion-3d i:nth-child(1){--dx:-82px;--dy:-38px}.crash-explosion-3d i:nth-child(2){--dx:75px;--dy:-56px;transform:translate3d(calc(-50% + var(--dx)),calc(-50% + var(--dy)),55px) scale(.7)}.crash-explosion-3d i:nth-child(3){--dx:12px;--dy:83px;transform:translate3d(calc(-50% + var(--dx)),calc(-50% + var(--dy)),-18px) scale(.85)}
+.crash-explosion-3d b,.crash-explosion-3d em{position:absolute;inset:-65px;border-radius:50%;background:conic-gradient(from 20deg,transparent 0 8%,#ffe9a8 9% 11%,transparent 12% 24%,#ff783d 25% 27%,transparent 28% 48%,#9fe9ff 49% 51%,transparent 52% 72%,#ffcf70 73% 75%,transparent 76%);filter:drop-shadow(0 0 12px #ff9e43);transform:rotateX(65deg)}
+.crash-explosion-3d em{inset:-90px;opacity:.65;transform:rotateY(70deg) rotateZ(25deg);}
+.crash-speed-lines{position:absolute;inset:0;opacity:0;background:repeating-linear-gradient(112deg,transparent 0 48px,#9edbff20 49px,#9edbff20 50px,transparent 52px 95px);mask-image:linear-gradient(90deg,transparent 10%,#000 70%);}
+.crash-stage:has(#kRocket:not(.is-hidden)) .crash-speed-lines{opacity:.28;animation:speed-rush .6s linear infinite}
+.crash-mul{z-index:7;top:13%!important;font-size:clamp(44px,10vw,70px)!important;letter-spacing:-3px!important;font-weight:950!important;background:linear-gradient(180deg,#fff,#b8e8ff 62%,#6aa9df);background-clip:text;-webkit-background-clip:text;color:transparent!important;text-shadow:0 8px 35px #3c9fff55!important;filter:drop-shadow(0 8px 16px #0008)}
+.crash-sub{z-index:7;top:calc(13% + 76px)!important;color:#b5c9df!important;letter-spacing:.08em;text-transform:uppercase;font-size:9px!important;font-weight:800;opacity:.8}
+.crash-stage.win{border-color:#b9e8ff!important;box-shadow:0 0 48px #4caeff2b,0 28px 75px #0009,inset 0 1px #ffffff22!important}
+.crash-stage.lose{border-color:#ff895d!important;box-shadow:0 0 70px #ff4d332b,0 28px 75px #0009!important}
+@keyframes nebula-breathe{from{transform:translate3d(-3%,0,0) scale(.92)}to{transform:translate3d(4%,8%,0) scale(1.12)}}
+@keyframes orbit-drift{to{transform:translate(-50%,-50%) rotateX(68deg) rotateZ(336deg)}}
+@keyframes rocket-flame{from{transform:scaleY(.78) scaleX(.9);filter:brightness(.9)}to{transform:scaleY(1.16) scaleX(1.08);filter:brightness(1.35)}}
+@keyframes aura-pulse{from{opacity:.4;transform:translateZ(-10px) scale(.8)}to{opacity:1;transform:translateZ(-10px) scale(1.2)}}
+@keyframes supernova{0%{opacity:0;transform:translate(-50%,-50%) scale(.08) rotate(0)}18%{opacity:1}55%{opacity:1;transform:translate(-50%,-50%) scale(4.8) rotate(90deg)}100%{opacity:0;transform:translate(-50%,-50%) scale(8) rotate(180deg)}}
+@keyframes speed-rush{to{background-position:0 160px}}
+@media(max-width:520px){.crash-stage{height:300px!important}.crash-rocket-3d{scale:.82}.crash-mul{top:12%!important}.crash-sub{top:calc(12% + 62px)!important;font-size:8px!important}.crash-orbit{left:65%;scale:.75}}
+@media(prefers-reduced-motion:reduce){.crash-nebula,.crash-orbit,.rocket-engine i,.rocket-engine b,.rocket-aura,.crash-speed-lines{animation:none!important}}
+
+/* metallic lobby accents */
+.casino-hero{position:relative;isolation:isolate;overflow:hidden;transform-style:preserve-3d}
+.casino-hero:after{content:"";position:absolute;z-index:-1;right:5%;top:10%;width:190px;height:190px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff8d8 0 2%,#e6c783 8%,#a97835 24%,#332819 48%,transparent 69%);box-shadow:0 0 55px #d7b36b26;opacity:.32;transform:translateZ(-30px) rotateX(68deg) scaleY(.6);animation:casino-medallion 9s ease-in-out infinite}
+.casino-game{transform-style:preserve-3d;backface-visibility:hidden}
+.casino-game:after{content:"";position:absolute;right:18px;bottom:16px;width:54px;height:54px;border-radius:50%;border:1px solid #d8bb7c35;background:radial-gradient(circle at 35% 28%,#fff6d8,#d4ae65 17%,#79542a 40%,#171c27 68%);box-shadow:0 8px 18px #0008,inset 0 2px 5px #fff8;transform:translateZ(22px) rotateX(62deg);opacity:.7;transition:transform .5s,opacity .4s}
+.casino-game:hover:after{transform:translateZ(38px) rotateX(62deg) rotateZ(24deg);opacity:1}
+@keyframes casino-medallion{0%,100%{transform:translate3d(0,0,-30px) rotateX(68deg) rotateZ(-12deg)}50%{transform:translate3d(-8px,-12px,-18px) rotateX(68deg) rotateZ(12deg)}}
+.rocket-shadow{position:absolute;left:18px;top:30px;width:78px;height:66px;border-radius:50%;background:#54bfff18;filter:blur(18px);transform:translateZ(-22px)}
+.crash-explosion-3d.is-active i:nth-child(1){animation:blast-shard .72s cubic-bezier(.12,.7,.18,1) both}
+.crash-explosion-3d.is-active i:nth-child(2){animation:blast-shard .8s .03s cubic-bezier(.12,.7,.18,1) both}
+.crash-explosion-3d.is-active i:nth-child(3){animation:blast-shard .76s .06s cubic-bezier(.12,.7,.18,1) both}
+@keyframes blast-shard{0%{opacity:0}15%{opacity:1}100%{opacity:0;transform:translate3d(calc(-50% + var(--dx)),calc(-50% + var(--dy)),90px) scale(.15)}}

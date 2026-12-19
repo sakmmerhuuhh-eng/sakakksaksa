@@ -25,6 +25,8 @@ const ask = msg => new Promise(res => tg?.showConfirm ? tg.showConfirm(msg, res)
 
 /* ---------- звук и вибро ---------- */
 let ac;
+const jackpotAudio = new Audio('/static/audio/jackpot-royal.wav'); jackpotAudio.preload = 'auto';
+function playJackpot() { if (!S.sound) return; try { jackpotAudio.currentTime = 0; jackpotAudio.volume = .88; jackpotAudio.play().catch(() => {}); } catch (_) {} }
 function tone(f, d = .09, type = 'sine', v = .05, when = 0) {
   if (!S.sound) return;
   try {
@@ -39,7 +41,7 @@ const sfx = {
   tick: () => tone(900 + Math.random() * 300, .03, 'square', .015),
   click: () => tone(520, .05, 'triangle', .04),
   gem: n => tone(500 + n * 70, .14, 'triangle', .06),
-  win: m => [523, 659, 784, 1047, 1319].slice(0, m >= 10 ? 5 : m >= 3 ? 4 : 3).forEach((f, i) => tone(f, .22, 'triangle', .06, i * .09)),
+  win: m => { if (Number(m) >= 10) { playJackpot(); return; } [523, 659, 784, 1047, 1319].slice(0, m >= 3 ? 4 : 3).forEach((f, i) => tone(f, .22, 'triangle', .06, i * .09)); },
   lose: () => [330, 262, 196].forEach((f, i) => tone(f, .22, 'sawtooth', .04, i * .11)),
   boom: () => { tone(90, .5, 'sawtooth', .12); tone(60, .6, 'square', .08, .05); },
   stop: () => tone(260, .08, 'square', .05)
@@ -330,15 +332,26 @@ function minesGame(root, resume) {
 /* ---------- Краш ---------- */
 function crashGame(root, resume) {
   let round = null, running = false, cashing = false, dead = false, base = {perf: 0, el: 0}, raf = 0, pollId = 0, ended = false;
-  root.innerHTML = `<div class="arc-stage crash-stage" id="kStage"><canvas id="kCv"></canvas><div class="crash-mul" id="kMul">1.00×</div><div class="crash-sub" id="kSub">Запусти ракету и забери выигрыш до взрыва</div></div>
+  root.innerHTML = `<div class="arc-stage crash-stage" id="kStage"><canvas id="kCv"></canvas>
+    <div class="crash-world" aria-hidden="true">
+      <div class="crash-nebula nebula-a"></div><div class="crash-nebula nebula-b"></div>
+      <div class="crash-orbit orbit-a"></div><div class="crash-orbit orbit-b"></div>
+      <div class="crash-rocket-3d" id="kRocket">
+        <div class="rocket-shadow"></div><div class="rocket-body"><i class="rocket-window"></i><i class="rocket-band"></i></div>
+        <div class="rocket-nose"></div><div class="rocket-fin fin-left"></div><div class="rocket-fin fin-right"></div>
+        <div class="rocket-engine"><i></i><b></b></div><div class="rocket-aura"></div>
+      </div>
+      <div class="crash-explosion-3d" id="kExplosion"><i></i><i></i><i></i><b></b><em></em></div>
+      <div class="crash-speed-lines"></div>
+    </div>
+    <div class="crash-mul" id="kMul">1.00×</div><div class="crash-sub" id="kSub">Запусти ракету и забери выигрыш до взрыва</div></div>
     <div id="kSetup">${betHTML()}<div class="crash-auto"><label><input type="checkbox" id="kAutoOn"> Автовывод на</label><input type="number" id="kAuto" min="1.1" max="1000" step="0.1" value="2"><span>×</span></div><button class="arc-go" id="kGo" type="button">${ico('rocket','button-art')} Запустить</button></div>
     <div id="kPlay" hidden><button class="arc-go alt" id="kCash" type="button">Забрать</button></div><div class="arc-res" id="kRes"></div>`;
   bindBet(root);
   const cv = $('kCv'), cx = cv.getContext('2d'), g = S.cfg.growth;
   const stars = Array.from({length: 46}, () => ({x: Math.random(), y: Math.random() * 270, r: 1 + Math.random() * 1.6, a: .3 + Math.random() * .6, v: .3 + Math.random()}));
-  const rocketImg = new Image(); rocketImg.src = '/static/art/casino-rocket.svg';
-  const boomImg = new Image(); boomImg.src = '/static/art/casino-explosion.svg';
-  const colorFor = () => '#22d3a6';
+  const rocketEl = $('kRocket'), explosionEl = $('kExplosion');
+  const colorFor = m => Number(m || 1) >= 5 ? '#f4c978' : '#70e6d0';
   const fit = () => { const d = devicePixelRatio || 1; cv.width = cv.clientWidth * d; cv.height = cv.clientHeight * d; cx.setTransform(d, 0, 0, d, 0, 0); };
   const tNow = () => base.el + (performance.now() - base.perf) / 1000;
   function draw(t, m, boom) {
@@ -355,14 +368,15 @@ function crashGame(root, resume) {
     if (!boom) { for (let j=0;j<9;j++){ const tt=Math.max(0,t-j*.035); cx.globalAlpha=1-j/10; cx.fillStyle=c; cx.beginPath(); cx.arc(X(tt),Y(tt),Math.max(1.2,3-j*.2),0,Math.PI*2); cx.fill(); } cx.globalAlpha=1; }
     cx.lineTo(X(t), H - pad); cx.lineTo(X(0), H - pad); cx.closePath(); const fg = cx.createLinearGradient(0, 0, 0, H); fg.addColorStop(0, c + '44'); fg.addColorStop(1, c + '00'); cx.fillStyle = fg; cx.fill();
     const px = X(t), py = Y(t), ang = Math.atan2(-(Y(t) - Y(Math.max(0, t - .05))), X(t) - X(Math.max(0, t - .05)));
-    cx.save(); cx.translate(px, py); cx.textAlign = 'center'; cx.textBaseline = 'middle';
-    const art = boom ? boomImg : rocketImg;
-    if (art.complete && art.naturalWidth) {
-      if (!boom) cx.rotate(-(ang - Math.PI / 4));
-      const size = boom ? 62 : 58;
-      cx.drawImage(art, -size / 2, -size / 2, size, size);
+    if (rocketEl) {
+      rocketEl.style.left = `${px}px`; rocketEl.style.top = `${py}px`;
+      rocketEl.style.setProperty('--flight-angle', `${Math.max(-42, Math.min(42, ang * 180 / Math.PI - 35))}deg`);
+      rocketEl.classList.toggle('is-hidden', !!boom);
     }
-    cx.restore();
+    if (explosionEl) {
+      explosionEl.style.left = `${px}px`; explosionEl.style.top = `${py}px`;
+      explosionEl.classList.toggle('is-active', !!boom);
+    }
   }
   const show = (t, m, boom) => { draw(t, m, boom); $('kMul').textContent = m.toFixed(2) + '×'; $('kMul').style.color = boom ? '#ff5d73' : colorFor(m); };
   function loop() {
@@ -374,6 +388,7 @@ function crashGame(root, resume) {
     round = v; ended = false; cashing = false; running = true; base = {perf: performance.now(), el: v.elapsed};
     $('kSetup').hidden = true; $('kPlay').hidden = false; $('kCash').disabled = false; $('kRes').innerHTML = ''; $('kStage').className = 'arc-stage crash-stage';
     $('kSub').textContent = v.auto ? `Автовывод на ${v.auto.toFixed(2)}×` : 'Жми «Забрать» пока ракета летит!';
+    $('kRocket')?.classList.remove('is-hidden'); $('kExplosion')?.classList.remove('is-active');
     loop(); clearInterval(pollId); pollId = setInterval(poll, 320);
   }
   async function poll() {

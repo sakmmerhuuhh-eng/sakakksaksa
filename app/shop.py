@@ -43,26 +43,49 @@ def _clean(value) -> str:
     return s
 
 
-def build_delivery(item: dict) -> str:
-    """Только то, что нужно для входа. Никаких telegram_id/username/raw."""
+def _phone_value(value) -> str:
+    """Return a plausible phone number only; never treat opaque session blobs as logins."""
+    if value is None:
+        return ""
+    raw = str(value).strip()
+    if not raw or len(raw) > 32 or _LONG_HEX.match(raw.replace(" ", "")):
+        return ""
+    digits = re.sub(r"\D", "", raw)
+    if not 7 <= len(digits) <= 15:
+        return ""
+    return "+" + digits
+
+
+def build_delivery(item: dict, category: str = "telegram") -> str:
+    """Build a minimal buyer-facing delivery; Telegram orders expose the phone only."""
+    if (category or "telegram").lower() == "telegram":
+        ld = item.get("loginData") or item.get("login_data") or {}
+        candidates = [
+            item.get("telegram_phone"), item.get("phone"), item.get("phone_number"),
+            item.get("tel"),
+        ]
+        if isinstance(ld, dict):
+            candidates.extend([ld.get("login"), ld.get("username")])
+        elif isinstance(ld, str):
+            candidates.append(ld)
+        for candidate in candidates:
+            phone = _phone_value(candidate)
+            if phone:
+                return f"Телефон: {phone}"
+        return ""
+
     ld = item.get("loginData") or item.get("login_data") or {}
     lines: list[str] = []
-
     login = password = ""
     if isinstance(ld, dict):
         login = _clean(ld.get("login") or ld.get("username"))
         password = _clean(ld.get("password"))
     elif isinstance(ld, str):
         login = _clean(ld)
-
-    # для Telegram логин — это телефон, если поставщик не дал login
-    if not login:
-        login = _clean(item.get("telegram_phone"))
     if login:
         lines.append(f"Логин: {login}")
     if password:
         lines.append(f"Пароль: {password}")
-
     mail = item.get("emailLoginData")
     if isinstance(mail, dict):
         mail_login = _clean(mail.get("login") or mail.get("email"))
@@ -71,7 +94,6 @@ def build_delivery(item: dict) -> str:
             lines.append(f"Почта: {mail_login}")
         if mail_password:
             lines.append(f"Пароль почты: {mail_password}")
-
     return "\n".join(lines)
 
 
@@ -143,6 +165,7 @@ async def _purchase(user_id: int, product_id: int, discount_percent: float = 0) 
         db.add(order)
         await db.commit()
         oid, lzt_id, name = order.id, p.lzt_item_id, p.name
+        category = p.lzt_category or "telegram"
         fx = await get_float(db, "fx_rate", 1.0) or 1.0
         min_profit = await get_float(db, "min_profit_percent", 0.0)
 
@@ -183,7 +206,7 @@ async def _purchase(user_id: int, product_id: int, discount_percent: float = 0) 
         return await _to_review(oid, f"внутренняя ошибка: {e}")
 
     # ---- фаза 3: выдача ----
-    delivery = build_delivery(bought) or "Данные не получены автоматически — администратор отправит их вручную."
+    delivery = build_delivery(bought, category=category) or "Данные не получены автоматически — администратор отправит их вручную."
     paid_cost = round(float(bought.get("price", lzt_price)) * fx, 2)
     async with SessionLocal() as db:
         o = await db.get(Order, oid)
@@ -311,7 +334,7 @@ async def admin_recheck(order_id: int) -> str:
         item = await lzt.get_item(o.lzt_item_id)
     except LztError as e:
         return f"Не удалось проверить: {e}"
-    delivery = build_delivery(item)
+    delivery = build_delivery(item, category=o.lzt_category or "telegram")
     if not delivery:
         return "Данные аккаунта недоступны — лот, похоже, НЕ куплен. Можно вернуть деньги: /refund %d" % order_id
     async with SessionLocal() as db:

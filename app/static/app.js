@@ -291,19 +291,34 @@ async function requestLoginHelp(orderId, btn) {
   }
 }
 
+function safeTelegramDelivery(raw) {
+  const lines = String(raw || '').split(/\r?\n/);
+  let phone = '';
+  for (const line of lines) {
+    const m = line.match(/(?:телефон|phone|номер|логин\s*\/\s*номер|login)\s*[:：]\s*(.+)$/i);
+    if (!m) continue;
+    const candidate = m[1].trim();
+    if (/^[a-f0-9]{48,}$/i.test(candidate.replace(/\s/g, ''))) continue;
+    const digits = candidate.replace(/\D/g, '');
+    if (digits.length >= 7 && digits.length <= 15) { phone = (candidate.trim().startsWith('+') ? '+' : '+') + digits; break; }
+  }
+  return phone ? `Номер телефона: ${phone}` : 'Номер не удалось распознать автоматически. Обратитесь в поддержку — заказ проверят вручную.';
+}
+
 function showOrder(o) {
   if (o.status !== 'delivered') {
     return openModal(`<h3>Заказ #${o.id} обрабатывается</h3><p>Мы проверяем покупку. Как только всё будет готово, данные придут сюда в бота и появятся в «Мои заказы».</p>`);
   }
   const canCode = (o.category || 'telegram') === 'telegram';
+  const deliveryView = canCode ? safeTelegramDelivery(o.delivery) : String(o.delivery || 'Данные заказа уточняются у поддержки.');
   openModal(`<h3>Готово! Заказ #${o.id}</h3><p>${esc(o.name)}</p>
-    <div class="secret-box" id="secretBox">${esc(o.delivery)}</div>
+    <div class="secret-box" id="secretBox">${esc(deliveryView)}</div>
     <div class="row-btns"><button class="buy-btn ghost" id="copyBtn" type="button">Скопировать данные</button>
     ${canCode ? '<button class="buy-btn" id="codeBtn" type="button">Получить код</button>' : ''}</div>
     ${canCode ? '<div class="secret-box order-code" id="codeBox" hidden></div>' : ''}
     ${canCode ? '<button class="order-help-link" id="helpBtn" type="button">Не получается войти — написать в поддержку</button>' : ''}
     <p>Данные сохранены в разделе «Мои заказы».</p>`);
-  $('copyBtn').onclick = () => { navigator.clipboard?.writeText(o.delivery).then(() => toast('Скопировано')).catch(() => toast('Выделите и скопируйте вручную')); };
+  $('copyBtn').onclick = () => { navigator.clipboard?.writeText(deliveryView).then(() => toast('Скопировано')).catch(() => toast('Выделите и скопируйте вручную')); };
   if ($('codeBtn')) $('codeBtn').onclick = () => requestCode(o.id, $('codeBtn'), $('codeBox'));
   if ($('helpBtn')) $('helpBtn').onclick = () => requestLoginHelp(o.id, $('helpBtn'));
 }
