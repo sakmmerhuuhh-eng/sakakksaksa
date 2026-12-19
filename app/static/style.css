@@ -272,3 +272,16 @@ body{background:radial-gradient(ellipse at 85% 0%,#252f37 0,transparent 42%),#15
 .modal{background:#080b0ecc!important}.modal-card{background:#1d242b!important;border:1px solid #39434d!important;box-shadow:0 18px 60px #0008!important}.modal p{color:#aab4bd!important}.modal input[type=number],.promo-entry input,.review textarea{background:#151a20!important;border-color:#39434d!important;color:#edf1f4!important}.quick button{background:#29323b!important;color:#edf1f4!important;border-color:#46515d!important}.order .st{background:#303a43!important}.stars button{color:#d6b879!important}
 #toast{background:#29343d!important;color:#f3f5f6!important;border-color:#4a5965!important;box-shadow:0 8px 28px #0006!important}.splash{background:#15191e!important;color:#edf1f4!important}.splash b{color:#edf1f4!important}.splash span{color:#aab4bd!important}.splash i{background:#829b91!important}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #9ab7ad!important;outline-offset:2px}
+
+/* Seasonal snowfall: decorative, low contrast, and never blocks taps. */
+@media (prefers-reduced-motion:no-preference){
+  body:not(.admin)::after{
+    content:"";position:fixed;inset:-100vh 0 0;z-index:30;pointer-events:none;opacity:.22;
+    background-image:radial-gradient(2px 2px at 18px 34px,#fff 98%,transparent),
+      radial-gradient(1.5px 1.5px at 88px 118px,#fff 98%,transparent),
+      radial-gradient(2px 2px at 154px 72px,#fff 98%,transparent),
+      radial-gradient(1px 1px at 224px 164px,#fff 98%,transparent);
+    background-size:260px 220px;animation:owerpass-snow 18s linear infinite
+  }
+  @keyframes owerpass-snow{to{transform:translateY(100vh)}}
+}

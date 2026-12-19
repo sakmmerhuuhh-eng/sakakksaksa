@@ -25,28 +25,63 @@ def cur() -> str:
 
 
 # ---------- данные для выдачи ----------
+def _is_opaque_supplier_value(value) -> bool:
+    """Не показывать покупателю длинные технические токены поставщика."""
+    if value is None:
+        return False
+    value = str(value).strip()
+    if len(value) > 160:
+        return True
+    # Длинные hex/base64-подобные значения обычно являются внутренними
+    # идентификаторами/секретами, а не логином или номером телефона.
+    compact = value.replace(" ", "")
+    if len(compact) >= 48 and all(c in "0123456789abcdefABCDEF" for c in compact):
+        return True
+    return False
+
+
 def build_delivery(item: dict) -> str:
+    """Собирает понятную выдачу, отбрасывая служебные поля ответа LZT."""
     lines = []
     ld = item.get("loginData") or item.get("login_data") or {}
     if isinstance(ld, dict):
-        if ld.get("login"):
-            lines.append(f"Логин / номер: {ld['login']}")
-        if ld.get("password"):
-            lines.append(f"Пароль: {ld['password']}")
+        login = ld.get("login") or ld.get("username") or ld.get("email")
+        password = ld.get("password")
+        if login and not _is_opaque_supplier_value(login):
+            lines.append(f"Логин: {login}")
+        if password and not _is_opaque_supplier_value(password):
+            lines.append(f"Пароль: {password}")
+        # Поле raw часто содержит длинные внутренние токены/сериализованный
+        # ответ. Не выводим его автоматически в заказ или уведомление.
         raw = ld.get("raw")
-        if raw and raw not in (ld.get("login"), f"{ld.get('login')}:{ld.get('password')}"):
-            lines.append(f"Данные: {raw}")
-        if not lines and ld:
-            lines.append("Данные: " + json.dumps(ld, ensure_ascii=False))
-    elif ld:
-        lines.append(f"Данные: {ld}")
+        if raw and not lines and not _is_opaque_supplier_value(raw):
+            raw_text = str(raw).strip()
+            if len(raw_text) <= 160 and "\n" not in raw_text:
+                lines.append(f"Данные: {raw_text}")
+    elif ld and not _is_opaque_supplier_value(ld):
+        raw_text = str(ld).strip()
+        if len(raw_text) <= 160:
+            lines.append(f"Данные: {raw_text}")
+
     mail = item.get("emailLoginData")
-    if isinstance(mail, dict) and mail.get("raw"):
-        lines.append(f"Почта: {mail['raw']}")
+    if isinstance(mail, dict):
+        mail_login = mail.get("login") or mail.get("email")
+        mail_password = mail.get("password")
+        if mail_login and not _is_opaque_supplier_value(mail_login):
+            lines.append(f"Почта: {mail_login}")
+        if mail_password and not _is_opaque_supplier_value(mail_password):
+            lines.append(f"Пароль почты: {mail_password}")
+
     for key, label in (("telegram_phone", "Телефон"), ("telegram_id", "Telegram ID"),
                        ("telegram_username", "Username")):
-        if item.get(key) and not any(label in l for l in lines):
-            lines.append(f"{label}: {item[key]}")
+        value = item.get(key)
+        if value and not _is_opaque_supplier_value(value) and not any(
+            line.startswith(label + ":") for line in lines
+        ):
+            lines.append(f"{label}: {value}")
+
+    if not lines:
+        return "Данные аккаунта пока не удалось распознать. Обратитесь в поддержку с номером заказа."
     return "\n".join(lines)
 
 
@@ -80,8 +115,10 @@ async def _refund(order_id: int, reason: str, *, product_gone: bool, status: str
         ).values(status=status, error=reason[:500], updated_at=utcnow()))
         if res.rowcount != 1:
             return False
+        refund_cents = int(round(float(o.price or 0) * 100))
         await db.execute(update(User).where(User.user_id == o.user_id)
-                         .values(balance=User.balance + o.price))
+                         .values(balance_cents=User.balance_cents + refund_cents,
+                                 balance=User.balance + refund_cents / 100))
         p = await db.get(Product, o.product_id)
         if p:
             p.reserved = False
@@ -116,8 +153,10 @@ async def _purchase(user_id: int, product_id: int, discount_percent: float = 0) 
         if r.rowcount != 1:
             await db.rollback()
             raise ShopError("Аккаунт уже недоступен — выберите другой", "unavailable", 409)
-        r = await db.execute(update(User).where(User.user_id == user_id, User.balance >= price)
-                             .values(balance=User.balance - price))
+        price_cents = int(round(price * 100))
+        r = await db.execute(update(User).where(User.user_id == user_id, User.balance_cents >= price_cents)
+                             .values(balance_cents=User.balance_cents - price_cents,
+                                     balance=User.balance - price_cents / 100))
         if r.rowcount != 1:
             await db.rollback()
             raise ShopError("Недостаточно средств на балансе", "balance", 402)
@@ -275,7 +314,8 @@ async def stats() -> dict:
         held = (await db.execute(select(func.count(Order.id)).where(Order.status == "review"))).scalar() or 0
         in_stock = (await db.execute(select(func.count(Product.id)).where(
             Product.active == True, Product.in_stock == True, Product.sold == False))).scalar() or 0  # noqa: E712
-        liab = (await db.execute(select(func.coalesce(func.sum(User.balance), 0)))).scalar() or 0
+        liab_cents = (await db.execute(select(func.coalesce(func.sum(User.balance_cents), 0)))).scalar() or 0
+        liab = int(liab_cents) / 100
     return {"orders": row[0], "revenue": round(row[1], 2), "cost": round(row[2], 2),
             "profit": round(row[1] - row[2], 2), "users": users, "review": held,
             "products": in_stock, "user_balances": round(liab, 2)}

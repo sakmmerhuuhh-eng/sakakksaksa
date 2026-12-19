@@ -16,7 +16,8 @@ from sqlalchemy import desc, func, or_, select
 
 from . import catalog as market, config, cryptobot, monobank, xrocket, runtime, shop, sync
 from .bot import make_router, start_scheduler
-from .db import (LztRule, Order, Product, PromoCode, Review, SessionLocal, Setting, TopUp, User, get_float,
+from .casino import make_casino_router
+from .db import (CasinoBet, CasinoBalanceLog, LztRule, Order, Product, PromoCode, Review, SessionLocal, Setting, TopUp, User, get_float,
                  get_setting, init_db, set_setting, utcnow)
 from .lzt import LztError, lzt
 from .security import parse_init_user, verify_webapp_init_data
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI):
     runtime.bot = bot
     if bot:
         dp.include_router(make_router(bot, config.ADMIN_ID, config.CHANNEL_ID, config.REVIEWS_CHAT_ID))
+        dp.include_router(make_casino_router(config.ADMIN_ID))
         _tasks.append(asyncio.create_task(dp.start_polling(bot)))
         _tasks.append(asyncio.create_task(start_scheduler(bot, config.ADMIN_ID)))
     _tasks.append(asyncio.create_task(sync.sync_loop()))
@@ -134,10 +136,10 @@ async def auth_user(request: Request) -> dict:
         row = await db.get(User, uid)
         if not row:
             row = User(user_id=uid, username=u.get("username") or "", first_name=u.get("first_name") or "",
-                       balance=0, created_at=utcnow())
+                       balance=0, balance_cents=0, created_at=utcnow())
             db.add(row)
             await db.commit()
-        return {"id": uid, "balance": round(row.balance or 0, 2), "name": u.get("first_name") or ""}
+        return {"id": uid, "balance": round((row.balance_cents or 0) / 100, 2), "name": u.get("first_name") or ""}
 
 
 async def _check_subscription(uid: int):
@@ -754,10 +756,10 @@ async def admin_users(q: str = "", x_admin_secret: str = Header(default=""),
                 clauses.append(User.user_id == int(q))
             stmt = stmt.where(or_(*clauses)).order_by(desc(User.user_id)).limit(100)
         else:
-            stmt = stmt.order_by(desc(User.balance)).limit(100)
+            stmt = stmt.order_by(desc(User.balance_cents)).limit(100)
         rows = (await db.execute(stmt)).scalars().all()
     return [{"user_id": u.user_id, "username": u.username, "first_name": u.first_name,
-             "balance": round(u.balance or 0, 2)} for u in rows]
+             "balance": round((u.balance_cents or 0) / 100, 2)} for u in rows]
 
 
 @app.post("/api/admin/balance")
@@ -793,12 +795,78 @@ async def admin_balance(request: Request, x_admin_secret: str = Header(default="
         if not u:
             raise HTTPException(404, "Пользователь не найден. Он должен хотя бы раз открыть бота; попробуйте поиск по точному @username или ID.")
         uid = u.user_id
-        u.balance = round((u.balance or 0) + amount, 2)
+        delta_cents = int(round(amount * 100))
+        current_cents = int(u.balance_cents or 0)
+        if current_cents + delta_cents < 0:
+            raise HTTPException(400, "Баланс не может быть отрицательным")
+        u.balance_cents = current_cents + delta_cents
+        u.balance = u.balance_cents / 100
         await db.commit()
-        new = u.balance
+        new = u.balance_cents / 100
     if amount > 0:
         await runtime.notify_user(uid, f"✅ Баланс пополнен на <b>{amount:g} {runtime.esc(config.CURRENCY)}</b>.")
     return {"ok": True, "balance": new}
+
+
+@app.get("/api/admin/casino/stats")
+async def admin_casino_stats(x_admin_secret: str = Header(default=""),
+                             x_telegram_init_data: str = Header(default="")):
+    require_admin(x_admin_secret, x_telegram_init_data)
+    from datetime import timedelta
+    now = utcnow()
+    async with SessionLocal() as db:
+        async def totals(since):
+            row = (await db.execute(select(func.coalesce(func.sum(CasinoBet.bet), 0),
+                                            func.coalesce(func.sum(CasinoBet.payout), 0),
+                                            func.count(CasinoBet.id))
+                                    .where(CasinoBet.created_at >= since))).one()
+            return {"turnover": int(row[0]), "payouts": int(row[1]), "rounds": int(row[2]),
+                    "rtp": round((int(row[1]) / int(row[0]) * 100), 2) if row[0] else 0}
+        all_time = await totals(datetime.min)
+        d24 = await totals(now - timedelta(hours=24))
+        d7 = await totals(now - timedelta(days=7))
+        top = (await db.execute(select(CasinoBet.user_id, func.sum(CasinoBet.bet).label("turnover"),
+                                        func.sum(CasinoBet.payout).label("payouts"))
+                                .group_by(CasinoBet.user_id).order_by(func.sum(CasinoBet.bet).desc()).limit(10))).all()
+        recent_logs = (await db.execute(select(CasinoBalanceLog).order_by(desc(CasinoBalanceLog.id)).limit(20))).scalars().all()
+    return {"all_time": all_time, "24h": d24, "7d": d7,
+            "top": [{"user_id": int(x[0]), "turnover": int(x[1] or 0), "payouts": int(x[2] or 0)} for x in top],
+            "adjustments": [{"id": x.id, "user_id": x.user_id, "admin_id": x.admin_id,
+                             "delta": x.delta, "balance_after": x.balance_after, "reason": x.reason,
+                             "created_at": x.created_at.isoformat() if x.created_at else None} for x in recent_logs]}
+
+
+@app.post("/api/admin/casino/adjust")
+async def admin_casino_adjust(request: Request, x_admin_secret: str = Header(default=""),
+                              x_telegram_init_data: str = Header(default="")):
+    admin = require_admin(x_admin_secret, x_telegram_init_data)
+    data = await request.json()
+    try:
+        uid = int(data.get("user_id"))
+        delta = int(data.get("delta_cents"))
+        reason = str(data.get("reason") or "Ручная корректировка")[:250]
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Укажите user_id и delta_cents (копейки)")
+    if not delta or abs(delta) > 10_000_000:
+        raise HTTPException(400, "Корректировка должна быть ненулевой и не более 100 000 ₴")
+    admin_id = int(config.ADMIN_ID or 0)
+    if not admin_id and x_telegram_init_data:
+        try: admin_id = int(parse_init_user(x_telegram_init_data).get("id") or 0)
+        except Exception: admin_id = 0
+    async with SessionLocal() as db:
+        async with db.begin():
+            u = (await db.execute(select(User).where(User.user_id == uid).with_for_update())).scalar_one_or_none()
+            if not u:
+                raise HTTPException(404, "Пользователь не найден")
+            before = int(u.balance_cents or 0)
+            if before + delta < 0:
+                raise HTTPException(400, "Баланс не может быть отрицательным")
+            u.balance_cents = before + delta
+            u.balance = (before + delta) / 100
+            db.add(CasinoBalanceLog(user_id=uid, admin_id=admin_id, delta=delta,
+                                   balance_after=before + delta, reason=reason, created_at=utcnow()))
+            after = before + delta
+    return {"ok": True, "balance_cents": after}
 
 
 @app.get("/health")

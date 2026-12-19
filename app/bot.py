@@ -46,6 +46,7 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
         # Кнопки клавиатуры не передают initData, поэтому Mini App открываем только inline-кнопками
         await m.answer("✨ Добро пожаловать в <b>OWERPASS STORE</b>!", reply_markup=ReplyKeyboardRemove())
         rows = [[InlineKeyboardButton(text="🛍 Открыть магазин", web_app=WebAppInfo(url=webapp_url))],
+                [InlineKeyboardButton(text="🎰 Казино", callback_data="casino:open")],
                 [InlineKeyboardButton(text="📦 Мои заказы", web_app=WebAppInfo(url=webapp_url + "/#orders")),
                  InlineKeyboardButton(text="⭐ Отзыв", web_app=WebAppInfo(url=webapp_url + "/#reviews"))]]
         if is_admin(m, admin_id):
@@ -113,7 +114,7 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
             u = await db.get(User, m.from_user.id)
         if not u:
             return await m.answer("Нажмите /start, чтобы создать профиль.")
-        await m.answer(f"💰 Ваш баланс: <b>{float(u.balance or 0):g} {esc(config.CURRENCY)}</b>")
+        await m.answer(f"💰 Ваш баланс: <b>{(int(u.balance_cents or 0) / 100):g} {esc(config.CURRENCY)}</b>")
 
     @r.message(F.text == "📦 Мои заказы")
     async def orders_user(m: Message):
@@ -146,7 +147,8 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
         await m.answer("Команды админа:\n/stats — выручка и прибыль\n/sync — обновить товары с LZT сейчас\n/balance — баланс LZT\n"
                        "/setthreshold ЧИСЛО — порог напоминания о балансе LZT\n/addbalance USER_ID СУММА — начислить баланс покупателю\n"
                        "/orders — последние заказы\n/recheck ID — проверить зависший заказ\n/refund ID — вернуть деньги по зависшему заказу\n"
-                       "/broadcast ТЕКСТ — рассылка\n/reviewqueue /approve ID /reject ID — отзывы")
+                       "/broadcast ТЕКСТ — рассылка\n/reviewqueue /approve ID /reject ID — отзывы\n"
+                       "/casino_stats — статистика казино\n/casino_adjust USER_ID СУММА причина — корректировка баланса с журналом")
 
     @r.message(Command("reviewqueue"))
     async def reviewqueue(m: Message):
@@ -268,7 +270,13 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
         async with SessionLocal() as db:
             u = await db.get(User, uid)
             if not u: return await m.answer("Пользователь не найден — он должен хотя бы раз нажать /start.")
-            u.balance = round((u.balance or 0) + amount, 2); await db.commit(); new = u.balance
+            delta_cents = int(round(amount * 100))
+            current_cents = int(u.balance_cents or 0)
+            if current_cents + delta_cents < 0:
+                return await m.answer("Баланс не может быть отрицательным.")
+            u.balance_cents = current_cents + delta_cents
+            u.balance = u.balance_cents / 100
+            await db.commit(); new = u.balance_cents / 100
         await m.answer(f"Готово. Баланс пользователя {uid}: {new:g} {esc(config.CURRENCY)}")
         if amount > 0:
             await bot.send_message(uid, f"✅ Баланс пополнен на <b>{amount:g} {esc(config.CURRENCY)}</b>.")

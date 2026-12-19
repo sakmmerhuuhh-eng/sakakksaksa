@@ -69,7 +69,8 @@ class User(Base):
     user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     username: Mapped[str] = mapped_column(String(80), default="")
     first_name: Mapped[str] = mapped_column(String(80), default="")
-    balance: Mapped[float] = mapped_column(Float, default=0)
+    balance: Mapped[float] = mapped_column(Float, default=0)  # legacy display mirror; canonical value is balance_cents
+    balance_cents: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
@@ -113,6 +114,34 @@ class TopUp(Base):
     invoice_id: Mapped[str] = mapped_column(String(40), default="")
     pay_url: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | paid | expired
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class CasinoBet(Base):
+    __tablename__ = "casino_bets"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    game: Mapped[str] = mapped_column(String(24))
+    bet: Mapped[int] = mapped_column(BigInteger)             # копейки
+    multiplier: Mapped[int] = mapped_column(Integer)          # basis points: 10000 = 1.00x
+    payout: Mapped[int] = mapped_column(BigInteger)           # копейки
+    seed: Mapped[str] = mapped_column(String(128))
+    seed_hash: Mapped[str] = mapped_column(String(64), index=True)
+    client_seed: Mapped[str] = mapped_column(String(64), default="")
+    nonce: Mapped[int] = mapped_column(BigInteger, default=0)
+    callback_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    details: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+
+
+class CasinoBalanceLog(Base):
+    __tablename__ = "casino_balance_logs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    admin_id: Mapped[int] = mapped_column(BigInteger)
+    delta: Mapped[int] = mapped_column(BigInteger)             # копейки
+    balance_after: Mapped[int] = mapped_column(BigInteger)     # копейки
+    reason: Mapped[str] = mapped_column(String(250), default="")
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
@@ -173,6 +202,9 @@ async def init_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_add_missing_columns)
+        # One-time compatibility backfill for existing accounts; future balance mutations use integer cents.
+        await conn.execute(text("UPDATE users SET balance_cents = 0 WHERE balance_cents IS NULL"))
+        await conn.execute(text("UPDATE users SET balance_cents = CAST(ROUND(balance * 100) AS BIGINT) WHERE balance_cents = 0 AND balance > 0"))
     async with SessionLocal() as db:
         # Заказы, которые были «в процессе» при перезапуске, переводим на ручную проверку:
         # неизвестно, успела ли пройти покупка на LZT.

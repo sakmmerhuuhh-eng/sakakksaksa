@@ -77,6 +77,39 @@ pre{background:#151a20!important;color:#cbd5dc!important;border:1px solid #343e4
 #toast{background:#29343d!important;border:1px solid #4a5965!important;color:#f3f5f6!important}
 .admin details summary{cursor:pointer;color:#c8d2d9;font-size:12px}
 @media(prefers-reduced-motion:reduce){.admin .panel{animation:none!important}}
+
+/* Mobile usability patch: prevent iOS focus zoom and keep controls inside panels. */
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.admin{width:100%;max-width:1080px;min-width:0;overflow-x:clip}
+.admin .panel{min-width:0;overflow:hidden}
+.admin .panel input,.admin .panel textarea,.admin .panel select{
+  box-sizing:border-box;width:100%;max-width:100%;min-width:0;
+  font-size:16px!important;line-height:1.35;min-height:46px;
+  touch-action:manipulation;scroll-margin-top:130px
+}
+.admin .panel textarea{min-height:88px}
+.admin .row2,.admin .row3,.admin .row4,.admin .grid4{min-width:0}
+.admin .row2>div,.admin .row3>div,.admin .row4>div{min-width:0}
+.admin .table-wrap,.admin [style*="overflow:auto"]{max-width:100%;overflow-x:auto!important;-webkit-overflow-scrolling:touch}
+.admin table{min-width:620px}
+.admin button{min-height:44px;touch-action:manipulation}
+@media(max-width:700px){
+ .admin{padding-left:10px;padding-right:10px;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+ .admin .panel{padding:12px;margin:10px 0}
+ .admin .row2,.admin .row3,.admin .row4,.admin .grid4{grid-template-columns:minmax(0,1fr)}
+ .admin .tabs{top:58px;gap:6px}
+ .admin .tabs button{padding:10px 12px;font-size:13px}
+ .admin .stat b{overflow-wrap:anywhere}
+ .admin .card{min-width:0}
+ .admin .card .acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:380px){
+ .admin header{gap:8px!important}
+ .admin .tabs button{padding:9px 10px;font-size:12px}
+ .admin .card .acts{grid-template-columns:minmax(0,1fr)}
+}
+
 </style></head><body><main class="admin">
 <header style="display:flex;gap:12px;align-items:center"><img src="/static/logo.webp" style="width:44px;height:44px;border-radius:12px;background:#fff"><div><b>OWERPASS</b><br><span class="muted">ADMIN PANEL</span></div></header>
 
@@ -134,6 +167,7 @@ pre{background:#151a20!important;color:#cbd5dc!important;border:1px solid #343e4
   <section class="panel"><h2>Начислить / списать баланс</h2><p class="muted">Выбери пользователя из результатов или вставь Telegram ID. Положительная сумма — начислить, отрицательная — списать.</p>
     <div class="row3"><div><label>Telegram ID или @username</label><input id="b_uid" placeholder="@username или 123456789"></div><div><label>Сумма в валюте магазина</label><input id="b_amount" type="number" step="0.01" placeholder="Например, 50"></div><div><label>&nbsp;</label><button class="btn main" id="b_go" style="width:100%">Применить</button></div></div>
     <div class="muted" id="selectedUserHint">Пользователь не выбран.</div></section>
+  <section class="panel"><h2>🎰 Казино · статистика</h2><p class="muted">Оборот и выплаты считаются в копейках; RTP — фактические выплаты / ставки.</p><div class="grid4" id="casinoStats">Загрузка…</div><div id="casinoTop" style="overflow:auto;margin-top:12px"></div><h3>Ручная корректировка игрового баланса</h3><div class="row3"><div><label>Telegram ID</label><input id="casinoUid" inputmode="numeric" placeholder="123456789"></div><div><label>Изменение, ₴ (можно отрицательное)</label><input id="casinoDelta" type="number" step="0.01" placeholder="Например, 10 или -5"></div><div><label>Причина</label><input id="casinoReason" maxlength="250" placeholder="Причина корректировки"></div></div><button class="btn main" id="casinoAdjust">Применить корректировку</button><h3>Последние корректировки</h3><div id="casinoLogs" style="overflow:auto"></div></section>
 </div>
 
 <!-- ПРОМОКОДЫ -->
@@ -263,7 +297,16 @@ $('reviews').onclick=async e=>{
 async function loadUsers(q=''){
   const u=await api('/api/admin/users'+(q?'?q='+encodeURIComponent(q):''));
   $('users').innerHTML=u.length?`<table><tr><th>ID</th><th>Имя</th><th>Username</th><th>Баланс</th><th>Действие</th></tr>${u.map(x=>`<tr><td>${x.user_id}</td><td>${esc(x.first_name)}</td><td>${x.username?'@'+esc(x.username):'—'}</td><td>${m(x.balance)}</td><td><button class="btn" data-pick-user="${x.user_id}" data-pick-name="${esc(x.username||x.first_name||'')}">Выбрать</button> <button class="btn" data-copy-id="${x.user_id}">Копировать ID</button></td></tr>`).join('')}</table>`:'<p class="muted">Ничего не найдено. Проверь @username или Telegram ID.</p>';
+  await loadCasino();
 }
+async function loadCasino(){
+  try{const d=await api('/api/admin/casino/stats');const all=d.all_time,a=d['24h'],b=d['7d'];
+    $('casinoStats').innerHTML=[['Общий оборот',m(all.turnover/100)],['Общие выплаты',m(all.payouts/100)],['Общий RTP',all.rtp+'%'],['Всего раундов',all.rounds],['Оборот · 24ч',m(a.turnover/100)],['Выплаты · 24ч',m(a.payouts/100)],['RTP · 24ч',a.rtp+'%'],['Раундов · 24ч',a.rounds],['Оборот · 7д',m(b.turnover/100)],['Выплаты · 7д',m(b.payouts/100)],['RTP · 7д',b.rtp+'%'],['Раундов · 7д',b.rounds]].map(([x,y])=>`<div class="stat"><span>${x}</span><b>${y}</b></div>`).join('');
+    $('casinoTop').innerHTML='<b>Топ игроков по обороту</b><table><tr><th>ID</th><th>Оборот</th><th>Выплаты</th></tr>'+d.top.map(x=>`<tr><td>${x.user_id}</td><td>${m(x.turnover/100)}</td><td>${m(x.payouts/100)}</td></tr>`).join('')+'</table>';
+    $('casinoLogs').innerHTML=d.adjustments.length?'<table><tr><th>Дата</th><th>Пользователь</th><th>Админ</th><th>Изменение</th><th>После</th><th>Причина</th></tr>'+d.adjustments.map(x=>`<tr><td>${esc(x.created_at||'')}</td><td>${x.user_id}</td><td>${x.admin_id}</td><td>${m(x.delta/100)}</td><td>${m(x.balance_after/100)}</td><td>${esc(x.reason)}</td></tr>`).join('')+'</table>':'<p class="muted">Корректировок пока нет.</p>';
+  }catch(e){$('casinoStats').textContent='Не удалось загрузить статистику: '+e.message}
+}
+$('casinoAdjust').onclick=async()=>{try{const delta=Math.round(Number($('casinoDelta').value)*100);await post('/api/admin/casino/adjust',{user_id:$('casinoUid').value,delta_cents:delta,reason:$('casinoReason').value});toast('Корректировка записана');await loadCasino();await loadUsers($('userQuery').value.trim())}catch(e){toast(e.message)}};
 $('userSearch').onclick=()=>loadUsers($('userQuery').value.trim());
 $('userQuery').addEventListener('keydown',e=>{if(e.key==='Enter')loadUsers($('userQuery').value.trim())});
 $('userReset').onclick=()=>{$('userQuery').value='';loadUsers()};

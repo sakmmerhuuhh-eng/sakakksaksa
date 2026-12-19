@@ -55,12 +55,26 @@ async def credit_topup(topup_id: int) -> bool:
                                .values(status="paid"))
         if res.rowcount != 1:
             return False
+        amount_cents = int(round(float(t.amount or 0) * 100))
         await db.execute(update(User).where(User.user_id == t.user_id)
-                         .values(balance=User.balance + t.amount))
+                         .values(balance_cents=User.balance_cents + amount_cents,
+                                 balance=User.balance + amount_cents / 100))
         await db.commit()
         uid, amount = t.user_id, t.amount
     await notify_user(uid, f"✅ Баланс пополнен на <b>{amount:g} {esc(config.CURRENCY)}</b>.")
-    await notify_admin(f"💰 Пополнение: пользователь {uid}, {amount:g} {esc(config.CURRENCY)} (CryptoBot)")
+    # Use the actual payment provider stored on the top-up. This function also
+    # credits Telegram Stars, xRocket and Monobank payments.
+    async with SessionLocal() as db:
+        paid_topup = await db.get(TopUp, topup_id)
+        provider = (paid_topup.provider if paid_topup else "unknown")
+    provider_labels = {
+        "cryptobot": "CryptoBot",
+        "stars": "Telegram Stars ⭐",
+        "xrocket": "xRocket",
+        "monobank": "Monobank",
+    }
+    provider_label = provider_labels.get(provider, provider)
+    await notify_admin(f"💰 Пополнение: пользователь {uid}, {amount:g} {esc(config.CURRENCY)} ({esc(provider_label)})")
     return True
 
 
