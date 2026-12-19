@@ -167,7 +167,10 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   <section class="panel"><h2>Начислить / списать баланс</h2><p class="muted">Выбери пользователя из результатов или вставь Telegram ID. Положительная сумма — начислить, отрицательная — списать.</p>
     <div class="row3"><div><label>Telegram ID или @username</label><input id="b_uid" placeholder="@username или 123456789"></div><div><label>Сумма в валюте магазина</label><input id="b_amount" type="number" step="0.01" placeholder="Например, 50"></div><div><label>&nbsp;</label><button class="btn main" id="b_go" style="width:100%">Применить</button></div></div>
     <div class="muted" id="selectedUserHint">Пользователь не выбран.</div></section>
-  <section class="panel"><h2>🎰 Казино · статистика</h2><p class="muted">Оборот и выплаты считаются в копейках; RTP — фактические выплаты / ставки.</p><div class="grid4" id="casinoStats">Загрузка…</div><div id="casinoTop" style="overflow:auto;margin-top:12px"></div><h3>Ручная корректировка игрового баланса</h3><div class="row3"><div><label>Telegram ID</label><input id="casinoUid" inputmode="numeric" placeholder="123456789"></div><div><label>Изменение, ₴ (можно отрицательное)</label><input id="casinoDelta" type="number" step="0.01" placeholder="Например, 10 или -5"></div><div><label>Причина</label><input id="casinoReason" maxlength="250" placeholder="Причина корректировки"></div></div><button class="btn main" id="casinoAdjust">Применить корректировку</button><h3>Последние корректировки</h3><div id="casinoLogs" style="overflow:auto"></div></section>
+</div>
+
+<div data-tab="casino" hidden>
+  <section class="panel"><h2>🎰 Казино · статистика и правила</h2><p class="muted">Вероятности и выплаты фиксированы в серверной логике и одинаковы для всех игроков. Панель показывает публичные параметры и фактический RTP; скрыто менять шансы конкретным пользователям нельзя.</p><div class="grid4" id="casinoStats">Загрузка…</div><div class="row2" style="margin-top:14px"><div class="stat"><span>Dice</span><b>47% · 2.00x</b></div><div class="stat"><span>Монетка</span><b>50% · 1.94x (RTP 97%)</b></div><div class="stat"><span>Мины</span><b>Расчёт по комбинациям · 95% до лимитов</b></div><div class="stat"><span>Краш</span><b>Фиксированная формула · 95%</b></div></div><div id="casinoTop" style="overflow:auto;margin-top:12px"></div><h3>Ручная корректировка общего баланса</h3><p class="muted">Корректировка затрагивает тот же баланс магазина и обязательно записывается в журнал.</p><div class="row3"><div><label>Telegram ID</label><input id="casinoUid" inputmode="numeric" placeholder="123456789"></div><div><label>Изменение, ₴ (можно отрицательное)</label><input id="casinoDelta" type="number" step="0.01" placeholder="Например, 10 или -5"></div><div><label>Причина</label><input id="casinoReason" maxlength="250" placeholder="Причина корректировки"></div></div><button class="btn main" id="casinoAdjust">Применить корректировку</button><h3>Последние корректировки</h3><div id="casinoLogs" style="overflow:auto"></div></section>
 </div>
 
 <!-- ПРОМОКОДЫ -->
@@ -205,9 +208,9 @@ const post=(u,b)=>api(u,{method:'POST',body:JSON.stringify(b||{})});
 let CUR='₴';const m=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' '+CUR;
 
 /* вкладки */
-const TABS=[['overview','Обзор'],['rules','Правила LZT'],['products','Товары'],['orders','Заказы'],['reviews','Отзывы'],['users','Пользователи'],['promos','Промокоды'],['settings','Настройки']];
+const TABS=[['overview','Обзор'],['rules','Правила LZT'],['products','Товары'],['orders','Заказы'],['reviews','Отзывы'],['users','Пользователи'],['casino','Казино'],['promos','Промокоды'],['settings','Настройки']];
 $('tabs').innerHTML=TABS.map(([k,l])=>`<button data-t="${k}">${l}</button>`).join('');
-function tab(k){document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=e.dataset.tab!==k);document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===k));({overview:loadOverview,rules:loadRules,products:loadProducts,orders:loadOrders,reviews:loadReviews,users:loadUsers,settings:loadSettings,promos:loadPromos})[k]()}
+function tab(k){document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=e.dataset.tab!==k);document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===k));({overview:loadOverview,rules:loadRules,products:loadProducts,orders:loadOrders,reviews:loadReviews,users:loadUsers,casino:loadCasino,settings:loadSettings,promos:loadPromos})[k]()}
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)};
 
 async function bootAdmin(){

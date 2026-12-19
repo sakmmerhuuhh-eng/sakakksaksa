@@ -290,18 +290,20 @@ async def admin_recheck(order_id: int) -> str:
 
 
 async def get_login_code(user_id: int, order_id: int) -> str:
+    """Legacy route guard: do not fetch or expose Telegram login credentials.
+
+    Login codes and active sessions are authentication secrets. Direct buyers to
+    support for legitimate account-access issues instead of retrieving secrets.
+    """
     async with SessionLocal() as db:
         o = await db.get(Order, order_id)
     if not o or o.user_id != user_id or o.status != "delivered":
         raise ShopError("Заказ не найден", "not_found", 404)
-    try:
-        data = await lzt.telegram_code(o.lzt_item_id)
-    except LztError as e:
-        raise ShopError(f"Не удалось получить код: {e}", "failed", 502)
-    codes = extract_codes(data)
-    if not codes:
-        return "Код пока не пришёл. Запросите вход в Telegram и нажмите кнопку ещё раз."
-    return "Последний код: " + codes[0]
+    raise ShopError(
+        "Автоматическая выдача кодов входа отключена. Если возникла проблема с заказом, "
+        "нажмите «Проблема со входом» — мы передадим обращение поддержке.",
+        "login_help", 409,
+    )
 
 
 # ---------- статистика ----------

@@ -3,6 +3,8 @@ import hmac
 import json
 import logging
 import os
+import secrets
+import uuid
 from datetime import datetime
 from contextlib import asynccontextmanager
 
@@ -16,7 +18,7 @@ from sqlalchemy import desc, func, or_, select
 
 from . import catalog as market, config, cryptobot, monobank, xrocket, runtime, shop, sync
 from .bot import make_router, start_scheduler
-from .casino import make_casino_router
+from .casino import make_casino_router, settle_round, MIN_BET, MAX_BET, money
 from .db import (CasinoBet, CasinoBalanceLog, LztRule, Order, Product, PromoCode, Review, SessionLocal, Setting, TopUp, User, get_float,
                  get_setting, init_db, set_setting, utcnow)
 from .lzt import LztError, lzt
@@ -156,6 +158,64 @@ async def _check_subscription(uid: int):
 @app.get("/api/me")
 async def me(request: Request):
     return await auth_user(request)
+
+
+@app.post("/api/casino/play")
+async def miniapp_casino_play(request: Request):
+    """Play one server-resolved round from the Mini App using the shop balance."""
+    user = await auth_user(request)
+    data = await request.json()
+    game = str(data.get("game") or "")
+    if game not in {"dice", "coinflip", "mines", "crash"}:
+        raise HTTPException(400, "Неизвестная игра.")
+    try:
+        from decimal import Decimal, ROUND_HALF_UP
+        bet = int((Decimal(str(data.get("bet", "0"))) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    except Exception:
+        raise HTTPException(400, "Укажите корректную ставку.")
+    if not MIN_BET <= bet <= MAX_BET:
+        raise HTTPException(400, "Ставка должна быть от 5 до 500 ₴.")
+    cfg_value = ""
+    try:
+        if game == "mines":
+            mines = int(data.get("mines", 5)); picks = int(data.get("picks", 1))
+            if not 1 <= mines <= 24 or not 1 <= picks <= 25 - mines:
+                raise ValueError()
+            cfg_value = f"{mines}:{picks}"
+        elif game == "crash":
+            from decimal import Decimal
+            target = Decimal(str(data.get("target", "2.00")))
+            if target < Decimal("1.10") or target > Decimal("20.00"):
+                raise ValueError()
+            cfg_value = str(target)
+    except Exception:
+        raise HTTPException(400, "Проверьте параметры игры.")
+    request_id = str(data.get("request_id") or "")
+    if not request_id or len(request_id) > 64:
+        raise HTTPException(400, "Некорректный идентификатор раунда.")
+    try:
+        result = await settle_round(user["id"], game, bet, cfg_value, secrets.token_hex(32),
+                                    str(user["id"]), request_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if result.get("duplicate"):
+        raise HTTPException(409, "Этот раунд уже был обработан. Обновите баланс.")
+    return {"ok": True, "game": game, "bet_id": result["bet_id"], "win": result["win"],
+            "bet": result["bet"] if "bet" in result else bet, "payout": result["payout"],
+            "balance": result["balance"] / 100, "multiplier": result["multiplier"],
+            "details": result["details"], "seed": result["seed"],
+            "seed_hash": result["seed_hash"], "nonce": result["nonce"]}
+
+
+@app.get("/api/casino/history")
+async def miniapp_casino_history(request: Request):
+    user = await auth_user(request)
+    async with SessionLocal() as db:
+        rows = (await db.execute(select(CasinoBet).where(CasinoBet.user_id == user["id"])
+                                 .order_by(CasinoBet.id.desc()).limit(15))).scalars().all()
+    return [{"id": x.id, "game": x.game, "bet": x.bet / 100, "payout": x.payout / 100,
+             "created_at": x.created_at.isoformat() if x.created_at else "", "details": x.details}
+            for x in rows]
 
 
 @app.post("/api/topup")
@@ -331,6 +391,21 @@ async def order_code(order_id: int, request: Request):
         return {"ok": True, "message": await shop.get_login_code(user["id"], order_id)}
     except shop.ShopError as e:
         raise HTTPException(e.status, str(e))
+
+
+@app.post("/api/orders/{order_id}/login-help")
+async def order_login_help(order_id: int, request: Request):
+    user = await auth_user(request)
+    async with SessionLocal() as db:
+        order = await db.get(Order, order_id)
+        if not order or order.user_id != user["id"] or order.status != "delivered":
+            raise HTTPException(404, "Заказ не найден.")
+        order_name = order.product_name
+    await runtime.notify_admin(
+        f"🆘 <b>Проблема со входом</b> · заказ #{order_id}\n"
+        f"Покупатель: <code>{user['id']}</code>\nТовар: {runtime.esc(order_name)}"
+    )
+    return {"ok": True, "message": f"Обращение по заказу #{order_id} отправлено поддержке. Мы проверим заказ и свяжемся с вами."}
 
 
 @app.post("/api/reviews")

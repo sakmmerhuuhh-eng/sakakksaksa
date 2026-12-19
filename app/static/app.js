@@ -216,15 +216,23 @@ function showOrder(o) {
   openModal(`<h3>Готово! Заказ #${o.id}</h3><p>${esc(o.name)}</p>
     <div class="secret-box" id="secretBox">${esc(o.delivery)}</div>
     <div class="row-btns"><button class="buy-btn ghost" id="copyBtn" type="button">Скопировать</button>
-    ${(o.category || 'telegram') === 'telegram' ? '<button class="buy-btn" id="codeBtn" type="button">Получить код входа</button>' : ''}</div>
+    ${(o.category || 'telegram') === 'telegram' ? '<button class="buy-btn" id="codeBtn" type="button">Проблема со входом</button>' : ''}</div>
     <p>Данные сохранены в разделе «Мои заказы».</p>`);
   $('copyBtn').onclick = () => { navigator.clipboard?.writeText(o.delivery).then(() => toast('Скопировано')).catch(() => toast('Выделите и скопируйте вручную')); };
-  if ($('codeBtn')) $('codeBtn').onclick = () => getCode(o.id);
+  if ($('codeBtn')) $('codeBtn').onclick = () => requestLoginHelp(o.id);
 }
 
-async function getCode(orderId) {
-  try { const d = await api(`/api/orders/${orderId}/code`, {method: 'POST'}); toast(d.message); }
-  catch (e) { toast(e.message); }
+async function requestLoginHelp(orderId) {
+  const btn = $('codeBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Отправляем…'; }
+  try {
+    const d = await api(`/api/orders/${orderId}/login-help`, {method: 'POST'});
+    toast(d.message);
+    if (btn) btn.textContent = 'Обращение отправлено';
+  } catch (e) {
+    toast(e.message);
+    if (btn) { btn.disabled = false; btn.textContent = 'Проблема со входом'; }
+  }
 }
 
 /* ---------- мои заказы ---------- */
@@ -273,7 +281,7 @@ load(); loadMe();
 
 /* ---------- мобильная навигация ---------- */
 function showPage(page) {
-  const allowed = ['catalog', 'orders', 'reviews', 'help'];
+  const allowed = ['catalog', 'orders', 'reviews', 'help', 'casino'];
   if (!allowed.includes(page)) page = 'catalog';
   document.querySelectorAll('[data-view]').forEach(section => {
     section.hidden = section.dataset.view !== page;
@@ -284,6 +292,7 @@ function showPage(page) {
     button.setAttribute('aria-current', active ? 'page' : 'false');
   });
   if (page === 'orders' && me) loadOrders();
+  if (page === 'casino') { $('casinoBalance').textContent = money(me?.balance); loadCasinoHistory(); }
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 $('bottomNav')?.addEventListener('click', event => {
@@ -300,3 +309,42 @@ window.addEventListener('load', () => {
   document.body.classList.add('app-ready');
   setTimeout(() => $('splash')?.remove(), 650);
 });
+
+
+/* ---------- казино Mini App ---------- */
+let casinoBusy = false;
+const casinoNames = {dice:'Dice', coinflip:'Монетка', mines:'Мины', crash:'Краш'};
+async function loadCasinoHistory() {
+  if (!initData()) { $('casinoHistory').innerHTML = '<div class="casino-empty">Откройте Mini App через Telegram-бота.</div>'; return; }
+  try {
+    const rows = await api('/api/casino/history');
+    $('casinoHistory').innerHTML = rows.length ? rows.map(x => `<div class="casino-history-row"><div><b>#${x.id} · ${esc(casinoNames[x.game] || x.game)}</b><small>${esc(x.created_at.replace('T',' ').slice(0,16))}</small></div><div><b>${money(x.payout)}</b><small>ставка ${money(x.bet)}</small></div></div>`).join('') : '<div class="casino-empty">История появится после первой игры.</div>';
+  } catch (e) { $('casinoHistory').innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; }
+}
+function casinoModal(game) {
+  const extra = game === 'mines' ? `<label class="casino-field">Количество мин<input id="casinoMines" type="number" min="1" max="24" value="5"></label><label class="casino-field">Безопасных клеток<input id="casinoPicks" type="number" min="1" max="20" value="1"></label>` :
+    game === 'crash' ? `<label class="casino-field">Автостоп (1.10–20.00x)<input id="casinoTarget" type="number" min="1.1" max="20" step="0.01" value="2.00"></label>` : '';
+  openModal(`<div class="casino-modal"><div class="casino-modal-icon">${({dice:'🎲',coinflip:'🪙',mines:'💣',crash:'🚀'})[game]}</div><div class="eyebrow">НОВЫЙ РАУНД</div><h3>${esc(casinoNames[game])}</h3><p>${game==='dice'?'47% шанс · выплата 2.00x':game==='coinflip'?'50/50 · выплата 1.94x':game==='mines'?'Поле 5×5 · множитель зависит от числа мин и выборов':'Автостоп от 1.10x до 20.00x'}</p><label class="casino-field">Ставка, ₴<input id="casinoBet" type="number" min="5" max="500" step="0.01" value="5" inputmode="decimal"></label>${extra}<button type="button" class="primary casino-play" id="casinoPlay">Подтвердить ставку <span>→</span></button><small class="casino-legal">Мин. 5 ₴ · макс. 500 ₴ · выплата до 10 000 ₴. Игра использует общий баланс магазина.</small></div>`);
+  $('casinoPlay').onclick = () => playMiniCasino(game);
+}
+async function playMiniCasino(game) {
+  if (casinoBusy) return;
+  const bet = Number($('casinoBet')?.value);
+  if (!Number.isFinite(bet) || bet < 5 || bet > 500) return toast('Ставка должна быть от 5 до 500 ₴.');
+  const payload = {game, bet, request_id: crypto.randomUUID()};
+  if (game === 'mines') { payload.mines = Number($('casinoMines').value); payload.picks = Number($('casinoPicks').value); }
+  if (game === 'crash') payload.target = Number($('casinoTarget').value);
+  if (game === 'mines' && (!Number.isInteger(payload.mines) || !Number.isInteger(payload.picks) || payload.mines<1 || payload.mines>24 || payload.picks<1 || payload.picks>25-payload.mines)) return toast('Проверьте число мин и безопасных клеток.');
+  if (game === 'crash' && (!Number.isFinite(payload.target) || payload.target<1.1 || payload.target>20)) return toast('Автостоп должен быть от 1.10x до 20.00x.');
+  casinoBusy = true; const button = $('casinoPlay'); button.disabled = true; button.innerHTML = '<span class="casino-spinner"></span> Рассчитываем…';
+  try {
+    const result = await api('/api/casino/play', {method:'POST', body:JSON.stringify(payload)});
+    me.balance = result.balance; $('balanceValue').textContent = money(me.balance); $('casinoBalance').textContent = money(me.balance);
+    const won = result.win;
+    $('modalBody').innerHTML = `<div class="casino-result ${won?'won':'lost'}"><div class="result-burst">${won?'✦':'·'}</div><div class="eyebrow">РАУНД #${result.bet_id}</div><h3>${won?'Вы выиграли!':'В этот раз без выигрыша'}</h3><div class="result-payout">${money(result.payout)}</div><p>${esc(result.details)}</p><div class="result-fair"><small>SERVER SEED</small><code>${esc(result.seed)}</code><small>SHA-256 HASH</small><code>${esc(result.seed_hash)}</code><small>NONCE · ${result.nonce}</small></div><button type="button" class="primary" id="casinoAgain">Ещё раунд</button><button type="button" class="casino-secondary" id="casinoCloseResult">Закрыть</button></div>`;
+    $('casinoAgain').onclick = () => casinoModal(game); $('casinoCloseResult').onclick = closeModal; loadCasinoHistory();
+  } catch (e) { toast(e.message); button.disabled = false; button.innerHTML = 'Подтвердить ставку <span>→</span>'; }
+  finally { casinoBusy = false; }
+}
+document.querySelectorAll('[data-casino-game]').forEach(b => b.addEventListener('click', () => casinoModal(b.dataset.casinoGame)));
+$('casinoHistoryRefresh')?.addEventListener('click', loadCasinoHistory);

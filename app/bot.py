@@ -127,7 +127,28 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
             return await m.answer("Покупок пока нет. Загляните в каталог 🛍")
         labels = {"delivered": "Выдан", "review": "Проверка", "processing": "В процессе", "refunded": "Возврат"}
         lines = [f"#{o.id} · {esc(o.product_name)} · {o.price:g} {esc(config.CURRENCY)} · {labels.get(o.status, o.status)}" for o in rows]
-        await m.answer("📦 <b>Ваши последние заказы</b>\n" + "\n".join(lines))
+        kb_rows = [[InlineKeyboardButton(text=f"🆘 Проблема со входом · заказ #{o.id}", callback_data=f"order_login_help:{o.id}")]
+                   for o in rows if o.status == "delivered" and (o.lzt_category or "telegram") == "telegram"]
+        await m.answer("📦 <b>Ваши последние заказы</b>\n" + "\n".join(lines),
+                       reply_markup=InlineKeyboardMarkup(inline_keyboard=kb_rows) if kb_rows else None)
+
+    @r.callback_query(F.data.startswith("order_login_help:"))
+    async def order_login_help_callback(c):
+        try:
+            order_id = int(c.data.split(":", 1)[1])
+        except (ValueError, IndexError):
+            return await c.answer("Некорректный номер заказа.", show_alert=True)
+        from .db import Order
+        async with SessionLocal() as db:
+            order = await db.get(Order, order_id)
+            if not order or order.user_id != c.from_user.id or order.status != "delivered":
+                return await c.answer("Заказ не найден.", show_alert=True)
+            order_name = order.product_name
+        from .runtime import notify_admin
+        await notify_admin(f"🆘 <b>Проблема со входом</b> · заказ #{order_id}\n"
+                           f"Покупатель: <code>{c.from_user.id}</code>\nТовар: {esc(order_name)}")
+        await c.answer("Обращение отправлено поддержке.", show_alert=True)
+        await c.message.answer(f"🆘 Обращение по заказу #{order_id} отправлено поддержке. Мы проверим заказ и свяжемся с вами.")
 
     @r.message(F.text == "🆘 Поддержка")
     async def support_user(m: Message):
