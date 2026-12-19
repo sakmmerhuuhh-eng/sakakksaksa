@@ -31,6 +31,8 @@ bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML)) if TOK
 dp = Dispatcher()
 _tasks: list = []
 
+CODE_COOLDOWN = 60
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -341,19 +343,39 @@ async def my_orders(request: Request):
     async with SessionLocal() as db:
         rows = (await db.execute(select(Order).where(Order.user_id == user["id"])
                                  .order_by(desc(Order.id)).limit(50))).scalars().all()
-    return [{"id": o.id, "name": o.product_name, "price": o.price, "status": o.status,
-             "category": o.lzt_category or "telegram",
-             "delivery": o.delivery if o.status == "delivered" else "",
-             "created": o.created_at.isoformat() if o.created_at else ""} for o in rows]
+        now = utcnow()
+        out = []
+        for o in rows:
+            telegram = (o.lzt_category or "telegram") == "telegram"
+            retry_in = 0
+            if o.code_at:
+                retry_in = max(0, CODE_COOLDOWN - int((now - o.code_at).total_seconds()))
+            out.append({"id": o.id, "name": o.product_name, "price": o.price, "status": o.status,
+                        "category": o.lzt_category or "telegram",
+                        "delivery": o.delivery if o.status == "delivered" else "",
+                        "created": o.created_at.isoformat() if o.created_at else "",
+                        "can_code": o.status == "delivered" and telegram and bool(o.lzt_item_id),
+                        "code_retry_in": retry_in,
+                        "has_code": bool(o.last_code)})
+    return out
 
 
 @app.post("/api/orders/{order_id}/code")
 async def order_code(order_id: int, request: Request):
     user = await auth_user(request)
     try:
-        return {"ok": True, "message": await shop.get_login_code(user["id"], order_id)}
+        res = await shop.get_login_code(user["id"], order_id)
     except shop.ShopError as e:
-        raise HTTPException(e.status, str(e))
+        retry = 5
+        if e.code == "cooldown":
+            async with SessionLocal() as db:
+                o = await db.get(Order, order_id)
+            if o and o.code_at:
+                retry = max(1, CODE_COOLDOWN - int((utcnow() - o.code_at).total_seconds()))
+            else:
+                retry = CODE_COOLDOWN
+        raise HTTPException(e.status, str(e), headers={"Retry-After": str(retry)})
+    return {"ok": True, **res}
 
 
 @app.post("/api/orders/{order_id}/login-help")
@@ -705,7 +727,9 @@ async def admin_orders(x_admin_secret: str = Header(default=""),
         rows = (await db.execute(select(Order).order_by(desc(Order.id)).limit(100))).scalars().all()
     return [{"id": o.id, "user_id": o.user_id, "name": o.product_name, "price": o.price, "cost": o.cost,
              "profit": round(o.price - o.cost, 2) if o.status == "delivered" else 0, "status": o.status,
-             "error": o.error, "created": o.created_at.isoformat(timespec="minutes") if o.created_at else ""}
+             "error": o.error, "last_code": o.last_code,
+             "code_at": o.code_at.isoformat(timespec="seconds") if o.code_at else "",
+             "created": o.created_at.isoformat(timespec="minutes") if o.created_at else ""}
             for o in rows]
 
 
