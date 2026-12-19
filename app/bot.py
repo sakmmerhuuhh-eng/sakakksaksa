@@ -127,10 +127,39 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
             return await m.answer("Покупок пока нет. Загляните в каталог 🛍")
         labels = {"delivered": "Выдан", "review": "Проверка", "processing": "В процессе", "refunded": "Возврат"}
         lines = [f"#{o.id} · {esc(o.product_name)} · {o.price:g} {esc(config.CURRENCY)} · {labels.get(o.status, o.status)}" for o in rows]
-        kb_rows = [[InlineKeyboardButton(text=f"🆘 Проблема со входом · заказ #{o.id}", callback_data=f"order_login_help:{o.id}")]
-                   for o in rows if o.status == "delivered" and (o.lzt_category or "telegram") == "telegram"]
+        kb_rows = []
+        for o in rows:
+            if o.status != "delivered":
+                continue
+            if (o.lzt_category or "telegram") == "telegram" and o.lzt_item_id:
+                kb_rows.append([
+                    InlineKeyboardButton(text=f"🔐 Код входа · #{o.id}", callback_data=f"order_code:{o.id}"),
+                    InlineKeyboardButton(text=f"🆘 Проблема · #{o.id}", callback_data=f"order_login_help:{o.id}"),
+                ])
+            else:
+                kb_rows.append([InlineKeyboardButton(text=f"🆘 Проблема со входом · заказ #{o.id}",
+                                                     callback_data=f"order_login_help:{o.id}")])
         await m.answer("📦 <b>Ваши последние заказы</b>\n" + "\n".join(lines),
                        reply_markup=InlineKeyboardMarkup(inline_keyboard=kb_rows) if kb_rows else None)
+
+    @r.callback_query(F.data.startswith("order_code:"))
+    async def order_code_callback(c):
+        try:
+            order_id = int(c.data.split(":", 1)[1])
+        except (ValueError, IndexError):
+            return await c.answer("Некорректный номер заказа.", show_alert=True)
+        # Предохранитель от двойного тапа: повторный запрос сожжёт сессию
+        await c.answer("Запрашиваю код…")
+        try:
+            res = await shop.get_login_code(c.from_user.id, order_id)
+        except shop.ShopError as e:
+            return await c.answer(str(e), show_alert=True)
+        except Exception:
+            from .runtime import log
+            log.exception("order_code callback")
+            return await c.answer("Не удалось получить код. Попробуйте позже.", show_alert=True)
+        note = " (тот же код)" if res.get("cached") else ""
+        await c.answer(f"Код: {res['code']}{note}", show_alert=True)
 
     @r.callback_query(F.data.startswith("order_login_help:"))
     async def order_login_help_callback(c):
