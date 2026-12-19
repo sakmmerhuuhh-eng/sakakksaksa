@@ -105,6 +105,9 @@ class Order(Base):
     # processing | delivered | refunded | review
     delivery: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str] = mapped_column(Text, default="")
+    # последний выданный код входа: для админки и восстановления после рестарта
+    last_code: Mapped[str] = mapped_column(String(16), default="")
+    code_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
@@ -200,6 +203,22 @@ async def set_setting(db, key: str, value) -> None:
         s.value = str(value)
     else:
         db.add(Setting(key=key, value=str(value)))
+
+
+# ---------- коды входа ----------
+async def save_order_code(order_id: int, code: str) -> None:
+    """Фиксируем выданный код: переживает рестарт и виден в админке."""
+    async with SessionLocal() as db:
+        await db.execute(update(Order).where(Order.id == order_id)
+                         .values(last_code=code, code_at=utcnow()))
+        await db.commit()
+
+
+async def clear_order_code(order_id: int) -> None:
+    async with SessionLocal() as db:
+        await db.execute(update(Order).where(Order.id == order_id)
+                         .values(last_code="", code_at=None))
+        await db.commit()
 
 
 # ---------- миграция: добавляем новые колонки в уже существующие таблицы ----------
