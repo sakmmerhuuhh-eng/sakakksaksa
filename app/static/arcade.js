@@ -501,13 +501,14 @@ function slotsGame(root) {
   return {destroy() { dead = true; }, danger: () => false};
 }
 
-/* ---------- Telegram Collectible Gifts: данные только из Telegram Bot API ---------- */
+/* ---------- Коллекционные изображения подарков из каталога Telegram ---------- */
 const nftFallback = `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="nft-fb" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#effcff"/><stop offset=".48" stop-color="#70cbe7"/><stop offset="1" stop-color="#274c79"/></linearGradient></defs><path d="M50 7 83 27 83 69 50 92 17 69 17 27Z" fill="url(#nft-fb)" stroke="#e9fcff" stroke-width="3"/><path d="M17 27 50 47 83 27M50 47V92M32 17 50 29 68 17" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="2"/><circle cx="50" cy="48" r="9" fill="#fff" fill-opacity=".35"/></svg>`;
 const nftStickerUrl = id => `/api/arcade/telegram-gift-sticker?file_id=${encodeURIComponent(id || '')}`;
+const giftRequestId = () => ((crypto.randomUUID && crypto.randomUUID()) || Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 48);
+function colorHex(v) { return `#${Math.max(0, Number(v || 0)).toString(16).padStart(6, '0').slice(-6)}`; }
 async function renderTgsGift(url, container) {
   if (!container) return false;
-  const fallback = nftFallback;
-  const showFallback = () => { container.innerHTML = fallback; container.classList.add('gift-vector-fallback'); };
+  const showFallback = () => { container.innerHTML = nftFallback; container.classList.add('gift-vector-fallback'); };
   try {
     if (!url || !window.pako || !window.lottie) throw new Error('TGS runtime unavailable');
     const response = await fetch(url, { credentials: 'same-origin', cache: 'force-cache' });
@@ -521,53 +522,134 @@ async function renderTgsGift(url, container) {
     container.classList.add('gift-tgs-ready'); return true;
   } catch (_) { showFallback(); return false; }
 }
-function nftCard(g) {
-  const url = g.sticker_file_id ? nftStickerUrl(g.sticker_file_id) : '';
-  const colorHex = v => `#${Math.max(0, Number(v || 0)).toString(16).padStart(6, '0').slice(-6)}`;
-  const colors = g.backdrop_colors || {};
-  const artStyle = colors.center_color !== undefined ? `style="--gift-center:${colorHex(colors.center_color)};--gift-edge:${colorHex(colors.edge_color)};--gift-symbol:${colorHex(colors.symbol_color)};--gift-text:${colorHex(colors.text_color)}"` : '';
-  const rarity = g.model_rarity ? ` · ${esc(g.model_rarity)}` : '';
-  const model = g.model ? `<small>Модель · ${esc(g.model)}${rarity}</small>` : '';
-  const symbol = g.symbol ? `<small>Символ · ${esc(g.symbol)}</small>` : '';
-  const backdrop = g.backdrop ? `<small>Фон · ${esc(g.backdrop)}</small>` : '';
-  const number = g.number ? `#${Number(g.number).toLocaleString('ru-RU')}` : '';
-  const status = g.is_from_blockchain ? 'TON blockchain' : (g.can_be_transferred ? 'Можно передать' : 'В Telegram');
-  return `<article class="tg-nft-card"><div class="tg-nft-art" ${artStyle} data-nft-file="${esc(g.sticker_file_id || '')}" data-animated="${g.sticker_is_animated ? '1' : '0'}">${url && !g.sticker_is_animated ? `<img src="${url}" alt="${esc(g.base_name || g.name)}" loading="lazy">` : nftFallback}</div><div class="tg-nft-info"><div class="tg-nft-overline">TELEGRAM COLLECTIBLE</div><b>${esc(g.base_name || 'Telegram Gift')}</b><strong>${esc(g.name || 'Unique Gift')} ${number}</strong>${model}${symbol}${backdrop}<span class="tg-nft-status">${status}</span><a href="https://t.me/nft/${encodeURIComponent(g.name || '')}" target="_blank" rel="noopener">Открыть NFT в Telegram ↗</a></div></article>`;
+function giftArt(g, extra = '') {
+  const file = g.sticker_file_id || '';
+  const url = g.image_url || (file && !file.startsWith('cdn:') ? nftStickerUrl(file) : '');
+  const bg = g.background || {};
+  const style = bg.center_color !== undefined
+    ? `style="--gift-center:${colorHex(bg.center_color)};--gift-edge:${colorHex(bg.edge_color)};--gift-text:${colorHex(bg.text_color)}"` : '';
+  return `<div class="gshop-art ${extra}" ${style} data-gift-file="${esc(file)}" data-animated="${g.animated ? '1' : '0'}">${url && !g.animated ? `<img src="${url}" alt="${esc(g.name || 'Подарок Telegram')}" loading="lazy">` : nftFallback}</div>`;
 }
-async function loadTelegramNfts() {
-  return get('gifts');
+function activateGiftArt(root) {
+  root.querySelectorAll('.gshop-art[data-animated="1"]').forEach(node => {
+    if (node.dataset.giftFile) renderTgsGift(nftStickerUrl(node.dataset.giftFile), node);
+  });
+  root.querySelectorAll('.gshop-art img').forEach(img => img.addEventListener('error', () => {
+    img.replaceWith(document.createRange().createContextualFragment(nftFallback));
+  }, { once: true }));
+}
+function rarityName(r) { return ({common:'ОБЫЧНЫЙ',rare:'РЕДКИЙ',epic:'ЭПИЧЕСКИЙ',legendary:'ЛЕГЕНДАРНЫЙ'})[r] || 'КОЛЛЕКЦИОННЫЙ'; }
+function giftShopCard(g) {
+  return `<article class="gshop-card rarity-${esc(g.rarity || 'common')}">${giftArt(g)}<div class="gshop-info"><span class="gshop-rarity">${rarityName(g.rarity)}</span><b>${esc(g.name || 'Telegram Gift')}</b><small>Изображение Telegram-подарка · внутриигровая цена</small><strong>${fmt(g.price)} ${U}</strong><button type="button" data-gift-buy="${esc(g.key)}">Купить за ${fmt(g.price)} ${U}</button>${g.owned ? `<em>В коллекции: ${g.owned}</em>` : ''}</div></article>`;
+}
+function giftInventoryCard(g) {
+  const equipped = Number(g.equipped_slot) >= 0;
+  return `<article class="gshop-card rarity-${esc(g.rarity || 'common')} ${equipped ? 'is-equipped' : ''}" data-inventory-card="${g.id}">${giftArt(g)}<div class="gshop-info"><span class="gshop-rarity">${rarityName(g.rarity)}</span><b>${esc(g.name || 'Подарок')}</b><small>Цена покупки: ${fmt(g.price)} ${U}</small>${equipped ? `<em>В профиле · слот ${Number(g.equipped_slot)+1}</em>` : `<select class="gshop-slot" data-gift-slot="${g.id}" aria-label="Слот профиля"><option value="0">Слот профиля 1</option><option value="1">Слот профиля 2</option><option value="2">Слот профиля 3</option></select>`}<button type="button" data-gift-equip="${g.id}" data-slot="${equipped ? -1 : 0}">${equipped ? 'Снять с профиля' : 'Поставить в профиль'}</button></div></article>`;
+}
+async function loadGiftShopData() {
+  const [shop, inventory] = await Promise.all([get('gift-catalog'), get('gift-inventory')]);
+  return { shop, inventory };
 }
 function giftsGame(root) {
-  let dead = false;
-  root.innerHTML = `<div class="tg-nft-intro"><div class="eyebrow">TELEGRAM · COLLECTIBLE GIFTS</div><h3>Твоя NFT-коллекция</h3><p>Загружаем уникальные подарки непосредственно из Telegram. Никаких нарисованных предметов, вымышленных номеров или стартовых сувениров.</p></div><div id="tgNftGrid"><div class="casino-empty">Синхронизация с Telegram…</div></div>`;
-  loadTelegramNfts().then(g => {
-    if (dead) return;
-    setBalance(g.balance, false);
-    const grid = $('tgNftGrid');
-    grid.innerHTML = g.inv.length ? `<div class="tg-nft-grid">${g.inv.map(nftCard).join('')}</div>` : `<div class="casino-empty tg-nft-empty">У Telegram-аккаунта пока нет доступных уникальных подарков. Обычные сувениры OWERPASS больше не создаются.</div>`;
-    grid.querySelectorAll('.tg-nft-art img').forEach(img => img.addEventListener('error', () => img.replaceWith(document.createRange().createContextualFragment(nftFallback)), { once: true }));
-    grid.querySelectorAll('.tg-nft-art[data-animated="1"]').forEach(node => {
-      const file = node.dataset.nftFile; if (!file) return;
-      renderTgsGift(nftStickerUrl(file), node);
-    });
-  }).catch(e => {
-    if (!dead) $('tgNftGrid').innerHTML = `<div class="casino-empty tg-nft-empty">${esc(e.message)}<small>Для синхронизации нужен BOT_TOKEN и доступ Telegram Gifts API на сервере.</small></div>`;
+  let dead = false, tab = 'shop', data = null, search = '';
+  root.innerHTML = `<section class="gshop-head"><div class="eyebrow">COLLECTIBLE GIFT ART</div><h3>Подарки для профиля</h3><p>Покупай изображения коллекционных подарков за баланс магазина, собирай коллекцию и выставляй до трёх предметов в профиле. Это внутриигровые предметы, не передача NFT в Telegram.</p><div class="gshop-wallet">БАЛАНС <b id="giftShopBalance">—</b></div></section><div class="gshop-tabs"><button type="button" data-gift-tab="shop" class="active">Магазин</button><button type="button" data-gift-tab="collection">Моя коллекция <i id="giftOwnCount">0</i></button></div><div class="gshop-search"><input id="giftSearch" type="search" placeholder="Найти подарок…"><span id="giftCatalogCount"></span></div><div id="giftShopGrid"><div class="casino-empty">Загружаем коллекцию подарков…</div></div><div class="gshop-note">Коллекционные, дополнительные и обычные визуальные дизайны из публичной библиотеки. Покупай за баланс, выставляй до трёх изображений в профиль и используй предметы в апгрейдере. Это косметика внутри приложения, не операции с Telegram NFT.</div>`;
+  const grid = $('giftShopGrid');
+  function render() {
+    if (!data || dead) return;
+    $('giftShopBalance').textContent = `${fmt(data.inventory.balance)} ${U}`;
+    $('giftOwnCount').textContent = data.inventory.items.length;
+    root.querySelectorAll('[data-gift-tab]').forEach(b => b.classList.toggle('active', b.dataset.giftTab === tab));
+    if (tab === 'collection') {
+      const items = data.inventory.items;
+      $('giftCatalogCount').textContent = `${items.length} предметов`;
+      grid.innerHTML = items.length ? `<div class="gshop-grid">${items.filter(g => !search || g.name.toLowerCase().includes(search)).map(giftInventoryCard).join('')}</div>` : '<div class="casino-empty gshop-empty">Коллекция пока пустая. Купи первый подарок в магазине.</div>';
+    } else {
+      const items = data.shop.items.filter(g => !search || `${g.name} ${g.emoji} ${g.rarity}`.toLowerCase().includes(search));
+      $('giftCatalogCount').textContent = `${data.shop.items.length} дизайнов`;
+      const catalogNote = root.querySelector('.gshop-note'); if (catalogNote) catalogNote.textContent = `${data.shop.items.length} изображений подарков. Цена внутриигровая; покупки и апгрейды не затрагивают Telegram-аккаунт.`;
+      grid.innerHTML = items.length ? `<div class="gshop-grid">${items.map(giftShopCard).join('')}</div>` : '<div class="casino-empty">Ничего не найдено.</div>';
+    }
+    activateGiftArt(grid);
+  }
+  async function reload() {
+    try { data = await loadGiftShopData(); render(); }
+    catch (e) { if (!dead) grid.innerHTML = `<div class="casino-empty gshop-empty">${esc(e.message)}<small>Проверь соединение с сервером и повтори загрузку каталога.</small></div>`; }
+  }
+  root.addEventListener('input', e => { if (e.target.id === 'giftSearch') { search = e.target.value.trim().toLowerCase(); render(); } });
+  root.addEventListener('click', async e => {
+    const tabBtn = e.target.closest('[data-gift-tab]');
+    if (tabBtn) { tab = tabBtn.dataset.giftTab; render(); return; }
+    const buy = e.target.closest('[data-gift-buy]');
+    if (buy) {
+      if (buy.disabled) return;
+      buy.disabled = true; buy.textContent = 'Покупка…';
+      try {
+        const result = await api('/api/arcade/gift-buy', { method:'POST', body:JSON.stringify({request_id:giftRequestId(), gift_key:buy.dataset.giftBuy}) });
+        setBalance(result.balance, true); toast('Подарок добавлен в коллекцию.'); await reload();
+      } catch (err) { toast(err.message); buy.disabled = false; buy.textContent = `Купить`; }
+      return;
+    }
+    const equip = e.target.closest('[data-gift-equip]');
+    if (equip) {
+      const selector = root.querySelector(`[data-gift-slot="${equip.dataset.giftEquip}"]`);
+      const slot = Number(equip.dataset.slot) < 0 ? -1 : Number(selector?.value ?? 0);
+      equip.disabled = true;
+      try {
+        data.inventory = await api('/api/arcade/gift-equip', { method:'POST', body:JSON.stringify({item_id:Number(equip.dataset.giftEquip), slot}) });
+        data.inventory.items.forEach(x => { if (x.equipped_slot >= 0) x.equipped_slot = Number(x.equipped_slot); });
+        render(); toast(slot < 0 ? 'Подарок снят с профиля.' : 'Подарок украшает профиль.');
+      } catch (err) { toast(err.message); equip.disabled = false; }
+    }
   });
+  reload();
   return { destroy() { dead = true; }, danger: () => false };
 }
 
-/* ---------- NFT upgrader: только реальные Telegram NFT, без локальных подделок ---------- */
+/* ---------- Внутриигровой апгрейдер коллекции ---------- */
 function upgraderGame(root) {
-  let dead = false;
-  root.innerHTML = `<div class="tg-upgrade-head"><div class="eyebrow">NFT · TELEGRAM</div><h3>Коллекционные подарки</h3><p>Здесь отображаются реальные уникальные подарки из Telegram. Мы не списываем их из профиля и не создаём фальшивые NFT ради анимации.</p></div><div id="tgUpgradeInventory"><div class="casino-empty">Проверяем коллекцию…</div></div><div class="tg-upgrade-locked"><b>Официальный апгрейд Telegram</b><p>Апгрейд и передача подарка выполняются только через разрешённые Telegram-операции. Bot API разрешает такие действия для подключённого Business Account с соответствующими правами; обычный Mini App не может безопасно сжечь NFT пользователя и выдать другой. Поэтому фиктивная рулетка и подмена предметов отключены.</p></div>`;
-  loadTelegramNfts().then(g => {
-    if (dead) return;
-    setBalance(g.balance, false);
-    $('tgUpgradeInventory').innerHTML = g.inv.length ? `<div class="tg-nft-grid">${g.inv.map(nftCard).join('')}</div>` : '<div class="casino-empty">Уникальные Telegram-подарки не найдены.</div>';
-    $('tgUpgradeInventory').querySelectorAll('.tg-nft-art img').forEach(img => img.addEventListener('error', () => img.replaceWith(document.createRange().createContextualFragment(nftFallback)), { once: true }));
-    $('tgUpgradeInventory').querySelectorAll('.tg-nft-art[data-animated="1"]').forEach(node => { if (node.dataset.nftFile) renderTgsGift(nftStickerUrl(node.dataset.nftFile), node); });
-  }).catch(e => { if (!dead) $('tgUpgradeInventory').innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; });
-  return { destroy() { dead = true; }, danger: () => false };
+  let dead = false, data = null, sourceId = 0, targetKey = '', busy = false;
+  root.innerHTML = `<section class="gshop-head upgrade-head"><div class="eyebrow">COLLECTIBLE WORKSHOP</div><h3>Gift Upgrader</h3><p>Выбери свой предмет и подарок, в который хочешь его улучшить. При неудаче исходный игровой предмет сгорает; реальные Telegram-подарки не затрагиваются.</p></section><div id="upgradeWallet" class="gshop-wallet">БАЛАНС <b>—</b></div><div class="upgrade-pick-grid"><section><h4>1 · Что улучшаем?</h4><div id="upgradeSources" class="upgrade-items"><div class="casino-empty">Загружаем коллекцию…</div></div></section><section><h4>2 · Цель апгрейда</h4><div id="upgradeTargets" class="upgrade-items"><div class="casino-empty">Загружаем подарки…</div></div></section></div><div class="upgrade-machine"><div class="upgrade-machine-top"><span>CHANCE</span><b id="upgradeChance">—</b></div><div id="upgradeResult" class="upgrade-result">Выбери исходный предмет и целевой подарок</div><button type="button" id="upgradeRun" class="px-primary" disabled>УЛУЧШИТЬ ПРЕДМЕТ</button><small class="upgrade-warning">Шанс считается сервером. Неудача удаляет только игровой предмет из этой коллекции.</small></div>`;
+  function chance() {
+    const src = data?.inventory.items.find(x => x.id === sourceId), target = data?.shop.items.find(x => x.key === targetKey);
+    if (!src || !target) return 0;
+    return Math.min(90, Math.max(3, Math.floor(src.price / target.price * 80)));
+  }
+  function render() {
+    if (!data || dead) return;
+    $('upgradeWallet').innerHTML = `БАЛАНС <b>${fmt(data.inventory.balance)} ${U}</b>`;
+    $('upgradeSources').innerHTML = data.inventory.items.length ? data.inventory.items.map(g => `<button type="button" class="upgrade-item ${sourceId === g.id ? 'selected' : ''}" data-upgrade-source="${g.id}">${giftArt(g)}<span>${esc(g.name)}</span><small>${fmt(g.price)} ${U}</small></button>`).join('') : '<div class="casino-empty">Сначала купи подарок в магазине.</div>';
+    $('upgradeTargets').innerHTML = data.shop.items.map(g => `<button type="button" class="upgrade-item ${targetKey === g.key ? 'selected' : ''}" data-upgrade-target="${esc(g.key)}">${giftArt(g)}<span>${esc(g.name)}</span><small>${fmt(g.price)} ${U}</small></button>`).join('');
+    $('upgradeChance').textContent = sourceId && targetKey ? `${chance()}%` : '—';
+    $('upgradeRun').disabled = !(sourceId && targetKey) || busy;
+    activateGiftArt(root);
+  }
+  async function reload() { try { const [shop, inventory] = await Promise.all([get('gift-catalog'), get('gift-inventory')]); data = {shop, inventory}; render(); } catch (e) { if (!dead) $('upgradeSources').innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; } }
+  root.addEventListener('click', async e => {
+    const src = e.target.closest('[data-upgrade-source]');
+    const target = e.target.closest('[data-upgrade-target]');
+    if (src) { sourceId = Number(src.dataset.upgradeSource); render(); return; }
+    if (target) { targetKey = target.dataset.upgradeTarget; render(); return; }
+    if (e.target.closest('#upgradeRun') && !busy && sourceId && targetKey) {
+      busy = true; render(); $('upgradeResult').classList.add('rolling'); $('upgradeResult').textContent = 'РУЛЕТКА АПГРЕЙДА…';
+      try {
+        const result = await api('/api/arcade/gift-upgrade', { method:'POST', body:JSON.stringify({request_id:giftRequestId(), source_id:sourceId, target_key:targetKey}) });
+        await sleep(reduced ? 120 : 1900);
+        if (dead) return;
+        $('upgradeResult').classList.remove('rolling');
+        if (result.success && result.item) {
+          $('upgradeResult').innerHTML = `<div class="upgrade-win">${giftArt(result.item, 'upgrade-result-art')}<b>АПГРЕЙД УДАЛСЯ!</b><span>${esc(result.item.name)} · шанс ${fmt(result.chance)}%</span></div>`;
+          tone(880,.24,'triangle',.06); hap('success');
+        } else {
+          $('upgradeResult').innerHTML = `<div class="upgrade-fail"><b>НЕ ПОЛУЧИЛОСЬ</b><span>${esc(result.source_name)} сгорел · шанс был ${fmt(result.chance)}%</span></div>`;
+          tone(115,.3,'sawtooth',.05); hap('error');
+        }
+        const [shop, inventory] = await Promise.all([get('gift-catalog'), get('gift-inventory')]); data = {shop, inventory}; sourceId = 0; targetKey = ''; render(); activateGiftArt($('upgradeResult'));
+      } catch (err) { $('upgradeResult').classList.remove('rolling'); $('upgradeResult').textContent = err.message; }
+      finally { busy = false; render(); }
+    }
+  });
+  reload();
+  return { destroy() { dead = true; }, danger: () => busy };
 }
 
 /* ---------- ледяная рыбалка ---------- */
@@ -601,18 +683,17 @@ async function loadProfile() {
   if (!initData()) { box.innerHTML = '<div class="casino-empty">Откройте Mini App через Telegram-бота.</div>'; return; }
   try {
     if (!S.cfg) { const s = await get('state'); S.cfg = s.config; S.active = s.active; S.loaded = true; setBalance(s.balance, false); }
-    const p = await get('profile'); let nft = {inv: []};
-    try { nft = await get('gifts'); } catch (_) {}
+    const p = await get('profile'); const cosmetics = {inv: p.inv || []};
     const u = tg?.initDataUnsafe?.user || {}, ini = esc((p.name || '?').slice(0, 1).toUpperCase());
     const ava = u.photo_url ? `<img src="${esc(u.photo_url)}" alt="">` : `<span>${ini}</span>`;
     box.innerHTML = `<div class="pf-head"><div class="pf-ava">${ava}</div><div><h2>${esc(p.name || 'Игрок')}</h2><small>${p.username ? '@' + esc(p.username) + ' · ' : ''}ID ${p.id}</small></div></div>
       <div class="pf-bal"><small>БАЛАНС</small><b>${fmt(p.balance)} ${U}</b></div>
-      <div class="pf-stats"><div><b>${p.rounds}</b><small>раундов</small></div><div><b>${fmt(p.wagered)}</b><small>поставлено</small></div><div><b>${nft.inv.length}</b><small>Telegram NFT</small></div></div>
-      <div class="pf-gifts" id="pfGifts"></div><button class="arc-go" type="button" data-arc="gifts">${ico('gift','button-art')} Мои Telegram NFT</button>`;
+      <div class="pf-stats"><div><b>${p.rounds}</b><small>раундов</small></div><div><b>${fmt(p.wagered)}</b><small>поставлено</small></div><div><b>${cosmetics.inv.length}</b><small>предметов</small></div></div>
+      <div class="pf-gifts" id="pfGifts"></div><button class="arc-go" type="button" data-arc="gifts">${ico('gift','button-art')} Мои подарки</button>`;
     setBalance(p.balance, false);
-    $('pfGifts').innerHTML = nft.inv.length ? `<div class="tg-nft-grid">${nft.inv.slice(0,4).map(nftCard).join('')}</div>` : '<div class="casino-empty">Уникальные подарки Telegram не найдены.</div>';
-    $('pfGifts').querySelectorAll('.tg-nft-art img').forEach(img => img.addEventListener('error', () => img.replaceWith(document.createRange().createContextualFragment(nftFallback)), { once: true }));
-    $('pfGifts').querySelectorAll('.tg-nft-art[data-animated="1"]').forEach(node => { if (node.dataset.nftFile) renderTgsGift(nftStickerUrl(node.dataset.nftFile), node); });
+    const equipped = cosmetics.inv.filter(x => Number(x.equipped_slot) >= 0).sort((a,b) => a.equipped_slot-b.equipped_slot);
+    $('pfGifts').innerHTML = equipped.length ? `<div class="pf-decor-grid">${equipped.map(g => `<div class="pf-decor-item">${giftArt(g, 'pf-decor-art')}<small>${esc(g.name)}</small></div>`).join('')}</div>` : '<div class="casino-empty">Укрась профиль подарками из коллекции.</div>';
+    activateGiftArt($('pfGifts'));
   } catch (e) { box.innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; }
 }
 
@@ -624,8 +705,8 @@ const GAMES = {
   crash: {ico: ico('rocket'), name: 'Ракета', tag: 'до ×1000', desc: 'Ракета растёт — успей нажать «Забрать»', mod: (r, res) => crashGame(r, res, res ? (localStorage.getItem('arc_skin') || 'rocket') : 'rocket')},
   plane: {ico: ico('plane'), name: 'Aviamasters', tag: 'авиа-аркада', desc: 'Авианосцы, бонусные грузы, ракеты и полёт над океаном', mod: (r, res) => window.PremiumArcade ? window.PremiumArcade.aviGame(r) : crashGame(r, res, 'plane')},
   fish: {ico: ico('fish'), name: 'Ice Fishing', tag: 'рыба + авианалёт', desc: 'Ледяное колесо, случайные бусты и воздушная бонусная фаза', mod: (r, res) => window.PremiumArcade ? window.PremiumArcade.iceGame(r) : fishGame(r, res)},
-  upgrade: {ico: ico('upgrade'), name: 'NFT Upgrader', tag: 'TELEGRAM', desc: 'Проверка уникальных подарков и доступности официальных операций', mod: upgraderGame},
-  gifts: {ico: ico('gift'), name: 'Telegram NFT', tag: 'COLLECTIBLES', desc: 'Реальная коллекция уникальных подарков Telegram', mod: giftsGame},
+  upgrade: {ico: ico('upgrade'), name: 'Gift Upgrader', tag: 'COLLECTIBLES', desc: 'Улучшай игровые подарки и собирай редкие изображения', mod: upgraderGame},
+  gifts: {ico: ico('gift'), name: 'Подарки', tag: 'COLLECTION', desc: 'Покупай изображения подарков и украшай профиль', mod: giftsGame},
   slots: {ico: ico('seven'), name: 'Слоты', tag: 'до ×120', desc: 'Барабаны и комбинации', mod: slotsGame}
 };
 function renderLobby() {

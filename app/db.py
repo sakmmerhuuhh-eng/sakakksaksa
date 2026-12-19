@@ -145,14 +145,30 @@ class ArcadeRound(Base):
 
 
 class UserGift(Base):
-    """NFT-подарок пользователя (виден только в боте). price — стоимость в копейках на момент получения."""
+    """Игровой коллекционный предмет с изображением подарка Telegram. Не является NFT."""
     __tablename__ = "user_gifts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger, index=True)
-    gift_key: Mapped[str] = mapped_column(String(24))
+    gift_key: Mapped[str] = mapped_column(String(24), index=True)
     price: Mapped[int] = mapped_column(BigInteger)
-    state: Mapped[str] = mapped_column(String(8), default="owned", index=True)  # owned | sold | burned
-    num: Mapped[int] = mapped_column(Integer, default=0)                         # серийный номер #1234
+    state: Mapped[str] = mapped_column(String(8), default="owned", index=True)  # owned | burned
+    num: Mapped[int] = mapped_column(Integer, default=0)
+    gift_name: Mapped[str] = mapped_column(String(160), default="")
+    sticker_file_id: Mapped[str] = mapped_column(Text, default="")
+    sticker_animated: Mapped[bool] = mapped_column(Boolean, default=False)
+    rarity: Mapped[str] = mapped_column(String(16), default="common")
+    equipped_slot: Mapped[int] = mapped_column(Integer, default=-1)
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class GiftAction(Base):
+    """Идемпотентный журнал покупки/апгрейда игровых подарков."""
+    __tablename__ = "gift_actions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    request_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    action: Mapped[str] = mapped_column(String(16))
+    details: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
@@ -260,6 +276,8 @@ async def init_db():
         # One-time compatibility backfill for existing accounts; future balance mutations use integer cents.
         await conn.execute(text("UPDATE users SET balance_cents = 0 WHERE balance_cents IS NULL"))
         await conn.execute(text("UPDATE users SET balance_cents = CAST(ROUND(balance * 100) AS BIGINT) WHERE balance_cents = 0 AND balance > 0"))
+        # Устаревшие локальные сувениры без Telegram sticker media больше не показываем.
+        await conn.execute(text("UPDATE user_gifts SET state = 'burned' WHERE sticker_file_id IS NULL OR sticker_file_id = ''"))
     async with SessionLocal() as db:
         # Заказы, которые были «в процессе» при перезапуске, переводим на ручную проверку:
         # неизвестно, успела ли пройти покупка на LZT.

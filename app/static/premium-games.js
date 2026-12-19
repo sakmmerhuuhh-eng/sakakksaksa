@@ -12,8 +12,8 @@
     return window.api(path, opts);
   };
   const requestId = () => (crypto.randomUUID?.() || `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`).slice(0, 48);
-  const postRound = (game, bet) => api(`/api/arcade/${game}`, {
-    method: 'POST', body: JSON.stringify({ request_id: requestId(), bet })
+  const postRound = (game, bet, extra = {}) => api(`/api/arcade/${game}`, {
+    method: 'POST', body: JSON.stringify({ request_id: requestId(), bet, ...extra })
   });
   const haptic = kind => {
     try {
@@ -183,35 +183,69 @@
     g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}}); return g;
   }
   function createAvi3D(stage) {
+    // Transparent 3D aircraft layer: the Canvas below keeps the ocean, carriers,
+    // bonus clouds and rockets, while this layer renders the aircraft itself.
     const T = window.THREE; if (!T || !stage) return null;
     let renderer, observer;
     try {
-      renderer = new T.WebGLRenderer({ antialias:true, alpha:false, powerPreference:'high-performance' });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6)); renderer.setSize(stage.clientWidth,stage.clientHeight,false);
-      renderer.shadowMap.enabled=true; renderer.shadowMap.type=T.PCFSoftShadowMap; renderer.outputColorSpace=T.SRGBColorSpace;
-      renderer.domElement.className='px-webgl-layer'; stage.appendChild(renderer.domElement);
-      const scene=new T.Scene(); scene.background=new T.Color(0x8bb7c8); scene.fog=new T.Fog(0x9fc4d1,24,75);
-      const camera=new T.PerspectiveCamera(42,stage.clientWidth/stage.clientHeight,.1,120); camera.position.set(0,9,27); camera.lookAt(0,2,0);
-      scene.add(new T.HemisphereLight(0xdff7ff,0x17334a,1.15));
-      const sun=new T.DirectionalLight(0xfff0d5,2.1); sun.position.set(-7,16,9); sun.castShadow=true; sun.shadow.mapSize.set(1024,1024); scene.add(sun);
-      const fill=new T.PointLight(0x63dff4,1.1,45); fill.position.set(4,7,-8); scene.add(fill);
-      const waterGeo=new T.PlaneGeometry(100,70,72,48); waterGeo.rotateX(-Math.PI/2);
-      const water=new T.Mesh(waterGeo,new T.MeshStandardMaterial({color:0x075273,metalness:.32,roughness:.24,flatShading:false})); water.position.y=-.45; water.receiveShadow=true; scene.add(water);
-      const waterBase=waterGeo.attributes.position.array.slice();
-      const leftShip=createCarrierModel(T,-11), rightShip=createCarrierModel(T,11); scene.add(leftShip,rightShip);
-      const plane=createPlaneModel(T); plane.scale.setScalar(.84); plane.position.set(-7,2.6,0); scene.add(plane);
-      const clouds=[]; const cloudMat=new T.MeshStandardMaterial({color:0xeaf7fb,roughness:1,transparent:true,opacity:.78});
-      for(let i=0;i<7;i++){const cloud=new T.Group();for(let j=0;j<4;j++){const puff=new T.Mesh(new T.SphereGeometry(.65+j*.08,12,10),cloudMat);puff.scale.set(1.7,.5,1);puff.position.set((j-1.5)*.7,rand(-.12,.12),rand(-.25,.25));cloud.add(puff);}cloud.position.set(rand(-15,15),rand(5,11),rand(-10,-3));scene.add(cloud);clouds.push(cloud);}
-      const resize=()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
-      observer=new ResizeObserver(resize);observer.observe(stage);
-      return { render(state,t){
-        const pos=waterGeo.attributes.position; for(let i=0;i<pos.count;i++){const k=i*3;pos.array[k+2]=waterBase[k+2]+Math.sin(waterBase[k]*.22+t*.0012)*.09+Math.sin(waterBase[k+1]*.3-t*.001)*.045;} pos.needsUpdate=true;waterGeo.computeVertexNormals();
-        const p=clamp(state.progress||0,0,1); plane.position.x=-9.2+p*18.4; plane.position.y=clamp(1.2+(state.altitude||0)*.012,.35,7); plane.rotation.z=state.pitch||0; plane.rotation.x=state.bank||0; plane.userData.prop.rotation.x=t*.04;
-        if(state.landed){plane.position.y=.95;plane.rotation.z=0;}
-        clouds.forEach((c,i)=>{c.position.x=((c.position.x+.004*(i+1)+15)%30)-15;});
-        camera.position.x=plane.position.x*.12;camera.position.y=9+plane.position.y*.15;camera.lookAt(plane.position.x*.25,2.2,0);
-        renderer.render(scene,camera);
-      }, destroy(){observer?.disconnect();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.dispose());}});renderer.dispose();renderer.domElement.remove();} };
+      renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+      renderer.setSize(stage.clientWidth, stage.clientHeight, false);
+      renderer.setClearColor(0x000000, 0);
+      renderer.domElement.className = 'px-webgl-layer px-webgl-plane';
+      renderer.domElement.style.pointerEvents = 'none';
+      stage.appendChild(renderer.domElement);
+
+      const scene = new T.Scene();
+      const camera = new T.OrthographicCamera(-stage.clientWidth / 2, stage.clientWidth / 2,
+        stage.clientHeight / 2, -stage.clientHeight / 2, .1, 500);
+      camera.position.set(0, 0, 100); camera.lookAt(0, 0, 0);
+      scene.add(new T.HemisphereLight(0xe9fbff, 0x24364b, 1.7));
+      const sun = new T.DirectionalLight(0xffe5d4, 2.35); sun.position.set(-28, 42, 55); scene.add(sun);
+      const rim = new T.DirectionalLight(0x54d9f4, 1.35); rim.position.set(30, -18, 28); scene.add(rim);
+      const aircraft = createPlaneModel(T, 0xc93643);
+      aircraft.scale.setScalar(10.8);
+      scene.add(aircraft);
+      const shadow = new T.Mesh(new T.CircleGeometry(1, 40), new T.MeshBasicMaterial({
+        color: 0x071b2c, transparent: true, opacity: .22, depthWrite: false
+      }));
+      shadow.scale.set(24, 6, 1); shadow.position.z = -3; scene.add(shadow);
+      const engineGlow = new T.Mesh(new T.CircleGeometry(1, 24), new T.MeshBasicMaterial({
+        color: 0x79eaff, transparent: true, opacity: .55, depthWrite: false
+      }));
+      engineGlow.scale.set(9, 2.5, 1); engineGlow.position.z = -1.5; scene.add(engineGlow);
+
+      const resize = () => {
+        const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
+        renderer.setSize(w, h, false);
+        camera.left = -w / 2; camera.right = w / 2;
+        camera.top = h / 2; camera.bottom = -h / 2; camera.updateProjectionMatrix();
+      };
+      observer = new ResizeObserver(resize); observer.observe(stage);
+      return {
+        render(state, t) {
+          const x = Number(state.x || 0), y = Number(state.y || 0), pitch = Number(state.pitch || 0);
+          aircraft.position.set(x - stage.clientWidth / 2, stage.clientHeight / 2 - y, 0);
+          aircraft.rotation.set(Math.PI * .34 + Number(state.bank || 0) * .32, 0, -pitch);
+          aircraft.userData.prop.rotation.x = t * .07;
+          aircraft.scale.setScalar(state.landed ? 10.1 : 10.8);
+          const altitude = Math.max(0, Number(state.altitude || 0));
+          shadow.position.set(x - stage.clientWidth / 2 + 5, stage.clientHeight / 2 - y - 22 - altitude * .15, -3);
+          shadow.material.opacity = Math.max(.07, .23 - altitude * .003);
+          shadow.scale.set(24 + altitude * .04, 6 + altitude * .012, 1);
+          engineGlow.position.set(x - stage.clientWidth / 2 - 26, stage.clientHeight / 2 - y, -1.5);
+          engineGlow.material.opacity = .35 + .18 * (Math.sin(t * .03) + 1) / 2;
+          renderer.render(scene, camera);
+        },
+        destroy() {
+          observer?.disconnect();
+          scene.traverse(o => {
+            if (o.geometry) o.geometry.dispose();
+            if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose());
+          });
+          renderer.dispose(); renderer.domElement.remove();
+        }
+      };
     } catch (_) { renderer?.domElement?.remove?.(); renderer?.dispose?.(); return null; }
   }
   function createIce3D(stage) {
@@ -253,96 +287,189 @@
   }
 
   function aviGame(root) {
-    let dead = false, raf = 0, busy = false, running = false, last = 0, elapsed = 0, speed = 1, response = null, events = [], particles = [], shake = 0;
-    let plane = { x: 0, y: 0, vx: 156, vy: -2, pitch: .045, bank: 0, prop: 0 }, bet = 0, counter = 0, processed = 0, sceneTime = 0;
-    root.innerHTML = shell('Aviamasters', 'Полёт над океаном · аэродинамика · мягкая посадка', `<div class="px-speed"><span>ВРЕМЯ</span>${[['0.5','Медленно'],['1','Норма'],['2','Быстро'],['4','Ускоренно']].map(([v,n]) => `<button type="button" data-speed="${v}" class="${v === '1' ? 'active' : ''}">${n} <b>${v}×</b></button>`).join('')}</div><div class="px-flight px-flight-real"><canvas id="aviCanvas" aria-label="Детализированная сцена полёта"></canvas><div class="px-flight-hud"><div><small>ВЫСОТА</small><b id="aviAlt">120 м</b></div><div><small>ДИСТАНЦИЯ</small><b id="aviDist">0%</b></div><div><small>СКОРОСТЬ</small><b id="aviSpeed">156 км/ч</b></div></div><div class="px-counter">ТЕКУЩИЙ СЧЁТ <b id="aviCounter">—</b></div><div class="px-flight-msg" id="aviMsg">Авианосец на горизонте. Готов к запуску.</div></div>${betPanel()}<button class="px-primary" id="aviPlay">✈ НАЧАТЬ ПОЛЁТ</button><div class="px-log" id="aviLog">Раунд фиксируется сервером до старта. Собирай бонусы и следи за тягой, высотой и креном.</div>`);
+    let dead = false, raf = 0, busy = false, running = false, last = 0, elapsed = 0, speed = 1;
+    let response = null, events = [], particles = [], processed = 0, selectedAngle = 42, flightAngle = 42;
+    let wind = 0, boostOffset = 0, multiplier = 1, crashed = false, crashAt = 0, crashElapsed = 0;
+    let landingElapsed = 0, missElapsed = 0, plane = { x: 0, y: 0, pitch: 0, prop: 0 }, bet = 0, shake = 0;
+    root.innerHTML = shell('Aviamasters', 'Взлёт с платформы · бонусные облака · ракеты · посадка на авианосец', `
+      <div class="px-speed"><span>СКОРОСТЬ АНИМАЦИИ</span>${[['0.65','Медленно'],['1','Норма'],['1.5','Быстро'],['2','Турбо']].map(([v,n]) => `<button type="button" data-speed="${v}" class="${v === '1' ? 'active' : ''}">${n} <b>${v}×</b></button>`).join('')}</div>
+      <div class="avi-angle-panel"><div class="avi-angle-head"><label for="aviAngle">УГОЛ ВЗЛЁТА САМОЛЁТА</label><b><span id="aviAngleValue">42</span>°</b></div><input id="aviAngle" type="range" min="15" max="75" step="1" value="42"><div class="avi-angle-scale"><span>15° · ПОЛОГИЙ</span><span>45° · СРЕДНИЙ</span><span>75° · КРУТОЙ</span></div><small id="aviAngleHint">Выбери наклон до запуска. Для посадки нужно попасть в коридор ±6° с учётом ветра.</small></div>
+      <div class="px-flight px-flight-real avi-flight-scene"><canvas id="aviCanvas" aria-label="Самолёт взлетает с палубы, собирает бонусы и пытается сесть на авианосец"></canvas>
+        <div class="px-flight-hud"><div><small>ВЫСОТА</small><b id="aviAlt">0 м</b></div><div><small>ПРОЛЁТ</small><b id="aviDist">0%</b></div><div><small>БОНУСНЫЙ СЧЁТ</small><b id="aviCounter">—</b></div></div>
+        <div class="avi-wind" id="aviWind">ВЕТЕР · ОЖИДАНИЕ</div>
+        <div class="px-flight-msg" id="aviMsg">Самолёт стоит на стартовой платформе. Выбери угол и ставку.</div>
+      </div>${betPanel()}<button class="px-primary" id="aviPlay">✈ ВЗЛЁТ</button><div class="px-log" id="aviLog">Облака дают ×2, ×5 и бонусы +2, +5. Столкновение с ракетой обрывает полёт. Без ракеты нужно попасть на посадочную палубу.</div>`);
     const canvas = $('aviCanvas'), fit = canvasFit(canvas), ctx = fit.ctx;
-    const webgl = createAvi3D(root.querySelector('.px-flight')); if (webgl) canvas.style.opacity = '0';
+    const plane3D = createAvi3D(root.querySelector('.avi-flight-scene'));
     window.gsap?.from(root.querySelector('.px-shell'), { opacity: 0, y: 16, duration: .45, ease: 'power2.out' });
     let w = fit.w, h = fit.h;
-    function resetFlight(r) {
-      response = r; events = r.result?.events || []; processed = 0; particles = []; elapsed = 0; last = 0; sceneTime = 0;
-      w = fit.w; h = fit.h; plane = { x: w * .13, y: h * .48, vx: 158, vy: -4, pitch: .035, bank: 0, prop: 0 };
-      counter = bet; running = true; $('aviPlay').disabled = true; $('aviPlay').textContent = 'ПОЛЁТ ИДЁТ'; $('aviMsg').className = 'px-flight-msg'; $('aviMsg').textContent = 'Разгон… скорость набирается, крыло создаёт подъёмную силу.';
-      $('aviLog').textContent = `Раунд #${r.round_id || '—'} · хэш ${String(r.hash || '').slice(0, 16)}…`; haptic('medium'); tone(260, .18, 'sawtooth', .045);
+    const flightDuration = reduced ? 3.8 : 6.6;
+    const peakFor = a => clamp(.62 * Math.tan(a * Math.PI / 180) / Math.PI, .08, .40);
+    const driftFor = (a, windDeg) => clamp((a - 42 - windDeg) / 45 * .20, -.22, .22);
+    const pathY = (p, a = flightAngle, windDeg = wind, lift = boostOffset) => {
+      p = clamp(p, 0, 1);
+      return .745 - peakFor(a) * Math.sin(Math.PI * p) + driftFor(a, windDeg) * p * p + lift;
+    };
+    const xAt = p => w * .18 + clamp(p, 0, 1) * (w * .62);
+    function addBurst(x, y, color, count = 18, power = 1) {
+      if (reduced) return;
+      for (let i = 0; i < count; i++) particles.push({x, y, vx: rand(-125,125)*power, vy: rand(-135,70)*power,
+        life: rand(.42,1.05), max: 1.05, color, size: rand(1.5,4.2)});
     }
-    function burst(x, y, color, n = 18) { for (let i = 0; i < n; i++) particles.push({ x, y, vx: rand(-75,75), vy: rand(-90,40), life: rand(.35,.8), max: .8, color, size: rand(1,3.5) }); }
-    function applyEvent(ev) {
-      const px = plane.x, py = plane.y;
-      if (ev.kind === 'rocket') { counter = Math.max(0, counter / 2); plane.vy += 68; plane.vx *= .91; shake = 10; burst(px, py, '#ff694e', 26); $('aviLog').textContent = 'Ракета рядом! Турбулентность и потеря части подъёмной силы.'; tone(90, .22, 'sawtooth', .05); haptic('heavy'); }
-      else if (ev.kind === 'multi') { counter = Math.min(bet * 250, counter * ev.value); plane.vy -= 22; plane.pitch = Math.max(-.14, plane.pitch - .035); burst(px, py, '#ffd56d', 16); $('aviLog').textContent = `Грузовой сброс: усиление тяги ×${ev.value}.`; tone(760, .11, 'triangle'); haptic('light'); }
-      else { counter = Math.min(bet * 250, counter + ev.value); plane.vy -= 15; burst(px, py, '#64ffc0', 16); $('aviLog').textContent = `Подобран воздушный бонус +${ev.value}.`; tone(620, .1, 'triangle'); haptic('light'); }
+    function drawBonusCloud(x, y, label, t, active, collected) {
+      ctx.save(); ctx.translate(x, y); const pulse = 1 + Math.sin(t * .006 + x) * .055;
+      ctx.scale(pulse, pulse); ctx.shadowColor = active ? '#61ffc0' : '#a6dfff'; ctx.shadowBlur = active ? 24 : 11;
+      const grad = ctx.createLinearGradient(0,-22,0,18); grad.addColorStop(0,'#ffffff'); grad.addColorStop(.55,'#e3f7ff'); grad.addColorStop(1,'#8ab9d4');
+      ctx.fillStyle = grad; ctx.beginPath(); ctx.ellipse(0,2,30,12,0,0,Math.PI*2); ctx.ellipse(-14,-4,14,12,0,0,Math.PI*2); ctx.ellipse(4,-11,19,17,0,0,Math.PI*2); ctx.ellipse(20,-4,13,12,0,0,Math.PI*2); ctx.fill();
+      ctx.shadowBlur = 0; ctx.strokeStyle = active ? '#70ffd0' : '#f5fdff'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = '#063047'; ctx.font = '1000 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label,0,1);
+      if (collected) { ctx.strokeStyle = '#baffdf'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0,0,37+Math.sin(t*.02)*4,0,Math.PI*2); ctx.stroke(); }
+      ctx.restore();
+    }
+    function drawRocket(x, y, t, active, hit) {
+      ctx.save(); ctx.translate(x,y); ctx.rotate(.13 + Math.sin(t*.003+x)*.035);
+      ctx.shadowColor = '#ff425e'; ctx.shadowBlur = active ? 26 : 14;
+      const trail = ctx.createLinearGradient(-54,0,-5,0); trail.addColorStop(0,'rgba(255,65,82,0)'); trail.addColorStop(1,'rgba(255,111,76,.85)');
+      ctx.fillStyle = trail; ctx.beginPath(); ctx.moveTo(-60,-5); ctx.quadraticCurveTo(-30,-10,-10,-4); ctx.lineTo(-10,4); ctx.quadraticCurveTo(-38,9,-60,5); ctx.fill();
+      const body = ctx.createLinearGradient(0,-9,0,9); body.addColorStop(0,'#ffe4df'); body.addColorStop(.3,'#ff6571'); body.addColorStop(1,'#821b35');
+      ctx.fillStyle = body; ctx.beginPath(); ctx.moveTo(-17,-7); ctx.lineTo(12,-7); ctx.lineTo(27,0); ctx.lineTo(12,7); ctx.lineTo(-17,7); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#9a2036'; ctx.beginPath(); ctx.moveTo(-9,-6); ctx.lineTo(-24,-15); ctx.lineTo(-18,-3); ctx.lineTo(-18,3); ctx.lineTo(-24,15); ctx.lineTo(-9,6); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(4,0,3,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#ffb54c'; ctx.beginPath(); ctx.moveTo(-18,-3); ctx.lineTo(-34,0); ctx.lineTo(-18,3); ctx.fill();
+      ctx.restore();
+    }
+    function drawDeckDetails(x, y, width) {
+      ctx.save(); ctx.strokeStyle = 'rgba(245,250,255,.85)'; ctx.lineWidth = 1.4;
+      for (let i=0;i<4;i++) { const xx=x+10+i*width/4; ctx.beginPath(); ctx.moveTo(xx,y-2); ctx.lineTo(xx+5,y+2); ctx.stroke(); }
+      ctx.strokeStyle = 'rgba(255,205,112,.85)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x+14,y-7); ctx.lineTo(x+width-13,y-7); ctx.stroke();
+      ctx.restore();
+    }
+    function paintBackground(t) {
+      const sky = ctx.createLinearGradient(0,0,0,h); sky.addColorStop(0,'#0c2746'); sky.addColorStop(.38,'#4e8da9'); sky.addColorStop(.71,'#b8d1d8'); sky.addColorStop(1,'#d6e4e1');
+      ctx.fillStyle = sky; ctx.fillRect(0,0,w,h);
+      const sun = ctx.createRadialGradient(w*.76,h*.17,2,w*.76,h*.17,h*.52); sun.addColorStop(0,'rgba(255,239,199,.52)'); sun.addColorStop(1,'rgba(255,239,199,0)'); ctx.fillStyle=sun;ctx.fillRect(0,0,w,h*.78);
+      for(let i=0;i<8;i++) drawCloud(ctx,((i*97-t*(.008+i*.0006))%(w+140)+w+140)%(w+140)-45,h*(.12+(i%4)*.095),.38+(i%3)*.13,.19+(i%2)*.09);
+      // Far sea line and islands.
+      ctx.fillStyle='rgba(23,72,91,.24)';ctx.beginPath();ctx.moveTo(0,h*.66);ctx.quadraticCurveTo(w*.18,h*.62,w*.34,h*.66);ctx.quadraticCurveTo(w*.56,h*.61,w*.77,h*.66);ctx.lineTo(w,h*.66);ctx.lineTo(w,h*.78);ctx.lineTo(0,h*.78);ctx.fill();
+      const waterY=h*.79; drawOcean(ctx,w,h,t,waterY);
+      ctx.fillStyle='rgba(223,247,255,.14)';ctx.fillRect(0,waterY-5,w,11);
+      // Two naval platforms: take-off deck on the left and landing deck on the right.
+      drawCarrier(ctx,4,waterY-4,.67,1); drawCarrier(ctx,w-118,waterY-4,.67,1);
+      drawDeckDetails(20,waterY-5,100); drawDeckDetails(w-105,waterY-5,100);
+      // Carrier approach lights.
+      for(let i=0;i<6;i++){ctx.fillStyle=i%2?'#6ef4e1':'#ffe1a1';ctx.globalAlpha=.48+.35*Math.sin(t*.005+i);ctx.beginPath();ctx.arc(w-113+i*16,waterY-9,1.8,0,Math.PI*2);ctx.fill();}ctx.globalAlpha=1;
+      return waterY;
     }
     function paint(t) {
-      w = fit.w; h = fit.h; if (!w || !h) return;
-      ctx.save(); if (shake > 0) { ctx.translate(rand(-shake, shake), rand(-shake, shake)); shake *= .84; if (shake < .4) shake = 0; }
-      const sky = ctx.createLinearGradient(0, 0, 0, h * .78); sky.addColorStop(0, '#163a61'); sky.addColorStop(.42, '#4b91ad'); sky.addColorStop(1, '#c5d9d9'); ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
-      const sun = ctx.createRadialGradient(w * .77, h * .18, 2, w * .77, h * .18, h * .44); sun.addColorStop(0, 'rgba(255,238,196,.52)'); sun.addColorStop(1, 'rgba(255,238,196,0)'); ctx.fillStyle = sun; ctx.fillRect(0, 0, w, h * .78);
-      for (let i = 0; i < 7; i++) drawCloud(ctx, ((i * 103 - t * (.008 + i * .0008)) % (w + 120) + w + 120) % (w + 120) - 35, h * (.12 + (i % 3) * .095), .42 + (i % 3) * .17, .18 + (i % 2) * .13);
-      const waterY = h * .73; drawOcean(ctx, w, h, t, waterY);
-      // Distant coastline haze and spray around hulls.
-      ctx.fillStyle = 'rgba(219,241,241,.12)'; ctx.fillRect(0, waterY - 6, w, 10);
-      drawCarrier(ctx, 8, waterY - 2, .76, 1); drawCarrier(ctx, w - 142, waterY - 2, .78, 1);
-      const progress = clamp(plane.x / (w * .84), 0, 1);
-      // Cloud wisps follow the aircraft.
-      ctx.strokeStyle = 'rgba(242,250,255,.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(plane.x - 55, plane.y + 5); ctx.quadraticCurveTo(plane.x - 88, plane.y + 13, plane.x - 116, plane.y + 8); ctx.stroke();
-      drawPlane(ctx, plane.x, plane.y, .83, plane.pitch, plane.prop, plane.bank);
-      events.forEach(ev => {
-        const ex = w * (.16 + ev.at * .72); if (Math.abs(ex - plane.x) < 85) {
-          ctx.save(); ctx.translate(ex, h * (.26 + (events.indexOf(ev) % 3) * .09));
-          ctx.shadowBlur = 18; ctx.shadowColor = ev.kind === 'rocket' ? '#ff4b63' : '#9dffcf'; ctx.fillStyle = ev.kind === 'rocket' ? '#ff4b63' : ev.kind === 'multi' ? '#ffc75b' : '#48eeb0';
-          ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = '#0a1b28'; ctx.font = '900 9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ev.kind === 'rocket' ? '!' : ev.kind === 'multi' ? `×${ev.value}` : `+${ev.value}`, 0, 1); ctx.restore();
-        }
-      });
-      particles = particles.filter(p => p.life > 0); particles.forEach(p => { p.x += p.vx * .016; p.y += p.vy * .016; p.vy += 45 * .016; p.life -= .016; ctx.globalAlpha = clamp(p.life / p.max, 0, 1); ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill(); }); ctx.globalAlpha = 1;
+      w=fit.w;h=fit.h;if(!w||!h)return;
+      ctx.save();
+      if(shake>0){ctx.translate(rand(-shake,shake),rand(-shake,shake));shake*=.84;if(shake<.3)shake=0;}
+      const waterY=paintBackground(t), p=running?clamp(elapsed/flightDuration,0,1):0;
+      const x0=xAt(0), x1=xAt(1), deckY=waterY-13;
+      let px=xAt(p), py=pathY(p, flightAngle, wind, boostOffset)*h;
+      if(!running){py=deckY;}
+      else if(crashed){const fall=elapsed-crashElapsed;px=xAt(crashAt)+Math.min(w*.12,fall*34);py=pathY(crashAt,flightAngle,wind,boostOffset)*h+fall*fall*h*.20;}
+      else if(response?.result?.landed && p>.84){const settle=clamp((p-.84)/.16,0,1);py += (deckY-py)*settle;}
+      else if(p>=1 && !response?.result?.landed){const miss=p-1;py += missElapsed*missElapsed*h*.22;px+=missElapsed*18;}
+      // Planned trajectory preview while waiting for the player.
+      if(!running&&!response){ctx.save();ctx.setLineDash([5,6]);ctx.strokeStyle='rgba(224,250,255,.58)';ctx.lineWidth=2;ctx.beginPath();for(let i=0;i<=50;i++){const q=i/50,x=x0+q*(x1-x0),y=pathY(q,selectedAngle,0,0)*h;if(!i)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.stroke();ctx.setLineDash([]);ctx.restore();}
+      // Bonus items and rockets are positioned on the server-decided route.
+      if(response){events.forEach((ev,i)=>{const ex=x0+ev.at*(x1-x0),ey=ev.y*h,done=i<processed;
+        if(ev.kind==='rocket')drawRocket(ex,ey,t,Math.abs(p-ev.at)<.10,done&&ev.hit);
+        else drawBonusCloud(ex,ey,`${ev.kind==='multi'?'×':'+'}${ev.value}`,t,Math.abs(p-ev.at)<.10,done&&ev.hit);
+      });}
+      // Plane vapour trail.
+      ctx.strokeStyle='rgba(245,252,255,.58)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(px-30,py+4);ctx.quadraticCurveTo(px-68,py+13,px-98,py+7);ctx.stroke();
+      const before=pathY(Math.max(0,p-.012),running?flightAngle:selectedAngle,running?wind:0,boostOffset), after=pathY(Math.min(1,p+.012),running?flightAngle:selectedAngle,running?wind:0,boostOffset);
+      let pitch=Math.atan2((after-before)*h,Math.max(1,(x1-x0)*.024));
+      if(crashed)pitch=Math.min(.55,pitch+(elapsed-crashElapsed)*.45);
+      if(!running)pitch=0;
+      plane={x:px,y:py,pitch,prop:t*.035};
+      const bank = crashed ? -.12 : clamp(-pitch*.25,-.12,.12);
+      if (plane3D) plane3D.render({ x:px, y:py, pitch, bank, altitude:Math.max(0,waterY-py), landed:!!response?.result?.landed && p>.84 }, t);
+      else drawPlane(ctx,px,py,.88,pitch,t*.04,bank);
+      // Sparks, water spray and smoke.
+      particles=particles.filter(q=>q.life>0);
+      particles.forEach(q=>{q.x+=q.vx*.016;q.y+=q.vy*.016;q.vy+=42*.016;q.life-=.016;ctx.globalAlpha=clamp(q.life/q.max,0,1);ctx.fillStyle=q.color;ctx.beginPath();ctx.arc(q.x,q.y,q.size,0,Math.PI*2);ctx.fill();});ctx.globalAlpha=1;
+      if(!running&&!response){ctx.fillStyle='rgba(8,28,47,.78)';ctx.font='800 9px system-ui';ctx.textAlign='center';ctx.fillText('СТАРТ',x0,waterY-31);ctx.fillText('ПОСАДОЧНАЯ ПАЛУБА',x1,waterY-31);}
       ctx.restore();
-      webgl?.render({ progress: clamp((plane.x - w * .13) / (w * .71), 0, 1), altitude: waterY - plane.y, pitch: plane.pitch, bank: plane.bank, landed: !!(response?.result?.landed && !running && $('aviMsg')?.classList.contains('good')) }, t);
-      $('aviAlt').textContent = `${Math.max(0, Math.round((waterY - plane.y) * 2.1))} м`;
-      $('aviDist').textContent = `${Math.round(progress * 100)}%`;
-      $('aviSpeed').textContent = `${Math.round(plane.vx * 1.18)} км/ч`;
-      $('aviCounter').textContent = `${money(counter)} ₴`;
+      $('aviAlt').textContent=`${Math.max(0,Math.round((waterY-py)*2.2))} м`;
+      $('aviDist').textContent=`${Math.round(p*100)}%`;
+      $('aviCounter').textContent=`${money(bet*multiplier)} ₴`;
+    }
+    function applyEvent(ev) {
+      const px=plane.x,py=plane.y;
+      if(!ev.hit)return;
+      if(ev.kind==='rocket'){
+        crashed=true;crashAt=ev.at;crashElapsed=elapsed;shake=9;addBurst(px,py,'#ff6a67',36,1.25);addBurst(px,py,'#ffce85',20,.8);
+        $('aviLog').textContent='ПОПАДАНИЕ РАКЕТЫ! Самолёт потерял управление и падает в океан.';
+        $('aviMsg').textContent='РАКЕТА · КРИТИЧЕСКОЕ ПОВРЕЖДЕНИЕ';$('aviMsg').classList.add('bad');tone(85,.45,'sawtooth',.075);haptic('heavy');
+      } else {
+        boostOffset-=.026;
+        if(ev.kind==='multi')multiplier=Math.min(5,multiplier*ev.value);
+        else multiplier=Math.min(5,multiplier+ev.value/100);
+        addBurst(px,py,'#8cffcf',20,.75);
+        $('aviLog').textContent=ev.kind==='multi'?`БОНУСНОЕ ОБЛАКО ×${ev.value}! Самолёт получил импульс и прибавил высоту.`:`ВОЗДУШНЫЙ БОНУС +${ev.value}! Дополнительный импульс подъёмной силы.`;
+        $('aviMsg').textContent=`БОНУС СОБРАН · ${ev.kind==='multi'?'×'+ev.value:'+'+ev.value}`;tone(650+ev.value*22,.12,'triangle',.055);haptic('light');
+      }
+    }
+    function resetFlight(r) {
+      response=r;events=r.result?.events||[];processed=0;particles=[];elapsed=0;last=0;boostOffset=0;crashed=false;crashAt=0;crashElapsed=0;landingElapsed=0;missElapsed=0;
+      wind=Number(r.result?.wind||0);flightAngle=Number(r.result?.angle||selectedAngle);multiplier=1;
+      running=true;$('aviAngle').disabled=true;$('aviPlay').disabled=true;$('aviPlay').textContent='ПОЛЁТ ИДЁТ';
+      $('aviWind').textContent=`ВЕТЕР · ${wind>=0?'+':''}${wind.toFixed(1)}°`;
+      $('aviMsg').className='px-flight-msg';$('aviMsg').textContent=`РАЗГОН · УГОЛ ${flightAngle}° · ВЕТЕР ${wind>=0?'+':''}${wind.toFixed(1)}°`;
+      $('aviLog').textContent=`Раунд #${r.round_id||'—'} · траектория зафиксирована · хэш ${String(r.hash||'').slice(0,16)}…`;
+      $('aviCounter').textContent=`${money(bet*multiplier)} ₴`;tone(245,.22,'sawtooth',.045);haptic('medium');
     }
     function finish() {
-      running = false; const won = !!response?.result?.landed, payout = Number(response?.payout || 0);
-      if (won) { plane.x = w * .83; plane.y = h * .64; burst(plane.x, plane.y + 10, '#e8f5ff', 22); $('aviMsg').textContent = `ПОСАДКА УСПЕШНА · +${money(payout)} ₴`; $('aviMsg').classList.add('good'); $('aviLog').textContent = `Самолёт достиг палубы. Выплата подтверждена сервером: ${money(payout)} ₴.`; tone(880, .3, 'triangle', .06); haptic('success'); }
-      else { $('aviMsg').textContent = `ПОЛЁТ ЗАВЕРШЁН · −${money(bet)} ₴`; $('aviMsg').classList.add('bad'); $('aviLog').textContent = 'Самолёт потерял подъёмную силу. Раунд завершён без выплаты.'; burst(plane.x, h * .73, '#ff7b5e', 34); tone(105, .35, 'sawtooth', .07); haptic('error'); }
-      counter = payout; $('aviCounter').textContent = `${money(payout)} ₴`; $('aviPlay').disabled = false; $('aviPlay').textContent = '↻ СЛЕДУЮЩИЙ ПОЛЁТ'; syncBalance(response.balance);
+      running=false;$('aviAngle').disabled=false;
+      const landed=!!response?.result?.landed,payout=Number(response?.payout||0);
+      if(landed){
+        $('aviMsg').textContent=`ПОСАДКА УСПЕШНА · ВЫПЛАТА ${money(payout)} ₴`;$('aviMsg').classList.add('good');
+        $('aviLog').textContent=`Самолёт коснулся палубы. Бонусный множитель ×${Number(response.multiplier||0).toFixed(2)} · выплата ${money(payout)} ₴.`;
+        addBurst(plane.x,plane.y+6,'#dffff4',34,1.0);tone(890,.28,'triangle',.065);haptic('success');
+      }else{
+        const why=response?.result?.crashed?'Самолёт сбила ракета.':'Самолёт не попал в посадочную зону и ушёл в воду.';
+        $('aviMsg').textContent=response?.result?.crashed?'САМОЛЁТ СБИТ · РАУНД ЗАВЕРШЁН':`ПРОМАХ · −${money(bet)} ₴`;$('aviMsg').classList.add('bad');$('aviLog').textContent=why;
+        addBurst(plane.x,Math.min(h*.83,plane.y+12),'#ff805e',26,1.0);tone(112,.32,'sawtooth',.06);haptic('error');
+      }
+      $('aviCounter').textContent=`${money(payout)} ₴`;$('aviPlay').disabled=false;$('aviPlay').textContent='↻ СЛЕДУЮЩИЙ ПОЛЁТ';syncBalance(response.balance);
     }
     function frame(ts) {
-      if (dead) return; raf = requestAnimationFrame(frame); if (!last) last = ts;
-      const raw = Math.min(.04, (ts - last) / 1000); last = ts; const dt = raw * speed; sceneTime += dt * 1000;
-      if (running) {
-        elapsed += dt;
-        // Simplified fixed-wing flight model: thrust, quadratic drag, lift, gravity, pitch and bank.
-        const throttle = elapsed < .8 ? 1.12 : .52;
-        const drag = .00042 * plane.vx * plane.vx;
-        plane.vx += (44 * throttle - drag) * dt; plane.vx = clamp(plane.vx, 70, 255);
-        const aoa = clamp(.12 - plane.pitch * .55, -.18, .34);
-        const lift = (plane.vx / 170) ** 2 * 48 * clamp(.28 + aoa * 2.4, .05, .85);
-        plane.vy += (35 - lift) * dt;
-        plane.y += plane.vy * dt; plane.x += plane.vx * dt * .52;
-        plane.pitch += ((plane.vy < -5 ? -.025 : plane.vy > 25 ? .07 : .01) - plane.pitch) * Math.min(1, dt * 1.7);
-        plane.bank = clamp(-plane.vy * .0018, -.18, .22); plane.prop += dt * plane.vx * .095;
-        const p = clamp(plane.x / (w * .84), 0, 1);
-        while (processed < events.length && p >= events[processed].at) applyEvent(events[processed++]);
-        if (response?.result?.landed && p > .82) { plane.vy *= .86; plane.y += (h * .64 - plane.y) * Math.min(1, dt * 2.2); }
-        if (!response?.result?.landed && p > .82) { plane.vy += 30 * dt; plane.pitch = Math.min(.42, plane.pitch + dt * .14); }
-        if (elapsed > 9.5 || plane.x > w * .89 || plane.y > h * .88) finish();
+      if(dead)return;raf=requestAnimationFrame(frame);if(!last)last=ts;
+      const dt=Math.min(.04,(ts-last)/1000)*speed;last=ts;
+      if(running){
+        elapsed+=dt;
+        const progress=clamp(elapsed/flightDuration,0,1);
+        while(processed<events.length && progress>=events[processed].at){applyEvent(events[processed++]);if(crashed)break;}
+        boostOffset*=Math.exp(-dt*.58);
+        if(crashed){if(elapsed-crashElapsed>1.75)finish();}
+        else if(progress>=1){
+          if(response?.result?.landed){landingElapsed+=dt;if(landingElapsed>.8)finish();}
+          else{missElapsed+=dt;if(missElapsed>1.28)finish();}
+        }
       }
-      paint(sceneTime);
+      paint(ts);
     }
     async function play() {
-      if (busy || running) return; try { bet = getBet(); } catch (e) { $('aviMsg').textContent = e.message; return; }
-      busy = true; $('aviPlay').disabled = true; $('aviMsg').textContent = 'Фиксируем раунд на сервере…';
-      try { const r = await postRound('avi', bet); resetFlight(r); }
-      catch (e) { $('aviMsg').textContent = e.message; $('aviPlay').disabled = false; }
-      finally { busy = false; }
+      if(busy||running)return;
+      try{bet=getBet();}catch(e){$('aviMsg').textContent=e.message;return;}
+      busy=true;$('aviPlay').disabled=true;$('aviMsg').className='px-flight-msg';$('aviMsg').textContent='Фиксируем угол и ставку…';
+      try{const r=await postRound('avi',bet,{angle:selectedAngle});resetFlight(r);}
+      catch(e){$('aviMsg').textContent=e.message;$('aviPlay').disabled=false;}
+      finally{busy=false;}
     }
-    $('aviPlay').onclick = play;
-    root.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => { speed = Number(b.dataset.speed); root.querySelectorAll('[data-speed]').forEach(x => x.classList.toggle('active', x === b)); tone(480, .04); });
-    bindBet(root); readBalance().then(s => { $('pxWallet').textContent = `${money(s.balance)} ₴`; const input = $('pxBet'); input.maxBalance = s.balance; }).catch(e => { $('pxWallet').textContent = 'Недоступен'; $('aviMsg').textContent = e.message; });
-    raf = requestAnimationFrame(frame);
-    return { destroy() { dead = true; cancelAnimationFrame(raf); fit.destroy(); webgl?.destroy(); }, danger: () => busy || running };
+    $('aviPlay').onclick=play;
+    $('aviAngle').addEventListener('input',e=>{
+      selectedAngle=Number(e.target.value);$('aviAngleValue').textContent=selectedAngle;
+      $('aviAngleHint').textContent=selectedAngle<30?'Пологий разгон: ниже вершина траектории.':selectedAngle>55?'Крутой набор высоты: дальше будет более резкое снижение.':'Средний угол: сбалансированный набор высоты и планирование. Посадка требует точности ±6°.';
+    });
+    root.querySelectorAll('[data-speed]').forEach(b=>b.onclick=()=>{speed=Number(b.dataset.speed);root.querySelectorAll('[data-speed]').forEach(x=>x.classList.toggle('active',x===b));tone(480,.04);});
+    bindBet(root);
+    readBalance().then(s=>{$('pxWallet').textContent=`${money(s.balance)} ₴`;const input=$('pxBet');input.maxBalance=s.balance;}).catch(e=>{$('pxWallet').textContent='Недоступен';$('aviMsg').textContent=e.message;});
+    raf=requestAnimationFrame(frame);
+    return {destroy(){dead=true;cancelAnimationFrame(raf);fit.destroy();plane3D?.destroy();},danger:()=>busy||running};
   }
   // Realistic cold-water palette and volumetric fish model.
   function drawFish(ctx, x, y, color, scale, tailWave = 0) {

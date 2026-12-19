@@ -24,7 +24,8 @@ import httpx
 from . import config
 from sqlalchemy import or_, select, update, func
 
-from .db import ArcadeRound, CasinoBet, SessionLocal, User, utcnow
+from .db import ArcadeRound, CasinoBet, GiftAction, SessionLocal, User, UserGift, utcnow
+from .gift_catalog import get_gift_catalog
 
 RTP = 0.97                      # теоретический возврат Dice / Mines / Coin / Crash
 MIN_BET = 10_00                  # 10 ₴
@@ -450,22 +451,70 @@ def make_arcade_router(auth_user) -> APIRouter:
 
     @router.post("/avi")
     async def aviamasters(request: Request):
-        """Серверный исход Aviamasters. Клиент отвечает только за визуальную физику."""
+        """Полёт с выбором угла: ветер, посадка и столкновения фиксируются сервером."""
         uid = (await auth_user(request))["id"]
         data = await request.json()
         bet, rid = _cents(data.get("bet")), _rid(data)
+        try:
+            angle = int(data.get("angle", 42))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Угол должен быть целым числом от 15° до 75°.")
+        if not 15 <= angle <= 75:
+            raise HTTPException(400, "Угол должен быть от 15° до 75°.")
 
         def compute(r):
-            roll = fi(r.seed, r.client_seed, r.nonce, "avi:landing") % 10_000
-            landed = roll < 4_850  # 48.5% × 2.00 = 97% RTP
+            # Ветер случайный, но воспроизводимый по seed раунда.
+            wind = ((fi(r.seed, r.client_seed, r.nonce, "avi:wind") % 2401) / 100) - 12.0
+            target_angle = 42.0 + wind
+            angle_error = angle - target_angle
+            radians = math.radians(angle)
+            peak = max(.08, min(.40, .62 * math.tan(radians) / math.pi))
+            drift = max(-.22, min(.22, angle_error / 45.0 * .20))
+            boost = 0.0
+            last_at = 0.0
             events = []
-            for i in range(7):
+            crashed = False
+            bonus_mult = 1.0
+            count = 7
+            reference_peak = max(.08, min(.40, .62 * math.tan(math.radians(42)) / math.pi))
+            for i in range(count):
                 z = fi(r.seed, r.client_seed, r.nonce, f"avi:event:{i}")
-                kind = "rocket" if z % 100 < (18 if i != 6 or not landed else 4) else ("multi" if (z // 101) % 2 else "add")
-                val = ([2, 3, 4, 5][(z // 313) % 4] if kind == "multi" else [1, 2, 5, 10][(z // 719) % 4] if kind == "add" else 0)
-                events.append({"at": round(.12 + i * .105, 3), "kind": kind, "value": val})
-            # Исход и выплата фиксируются до начала анимации и не зависят от FPS/клиента.
-            return (20_000 if landed else 0), {"landed": landed, "events": events, "flight_mult": 2.0 if landed else 0.0}
+                at = round(.13 + i * .108, 3)
+                lane = ((z >> 12) % 3001) / 10000.0 - .15
+                boost *= math.exp(-((at - last_at) * 6.6) * .58)
+                last_at = at
+                reference_y = .745 - reference_peak * math.sin(math.pi * at)
+                event_y = reference_y + lane
+                curve_y = .745 - peak * math.sin(math.pi * at) + drift * at * at + boost
+                kind_code = z % 100
+                kind = "rocket" if kind_code < 23 else ("multi" if (z // 101) % 2 else "add")
+                value = ([2, 3, 5, 10][(z // 313) % 4] if kind == "multi"
+                         else [2, 5, 10, 20][(z // 719) % 4] if kind == "add" else 0)
+                hit = (not crashed) and abs(event_y - curve_y) <= .052
+                # Для столкновения центр облака/ракеты ставится точно на линию полёта,
+                # чтобы клиентская анимация показывала реальный визуальный контакт.
+                visual_y = curve_y if hit else event_y
+                ev = {"at": at, "kind": kind, "value": value,
+                      "y": round(max(.12, min(.82, visual_y)), 4), "hit": hit}
+                events.append(ev)
+                if hit and kind == "rocket":
+                    crashed = True
+                elif hit:
+                    # Бонусное облако подхватывает самолёт и даёт небольшую подъёмную силу.
+                    boost -= .026
+                    if kind == "multi":
+                        bonus_mult = min(5.0, bonus_mult * value)
+                    else:
+                        bonus_mult = min(5.0, bonus_mult + value / 100.0)
+            # Полоса посадки имеет допуск по углу; ветер сдвигает оптимальное значение.
+            landed = (not crashed) and abs(angle_error) <= 6.0
+            mult = min(5.0, bonus_mult) if landed else 0.0
+            payout_mult = int(round(mult * 10_000))
+            return payout_mult, {
+                "angle": angle, "wind": round(wind, 1), "target_angle": round(target_angle, 1),
+                "landed": landed, "crashed": crashed, "angle_error": round(angle_error, 1),
+                "events": events, "flight_mult": mult, "landing_tolerance": 6.0, "max_multiplier": 5.0,
+            }
         return await _instant(uid, "aviamasters", bet, rid, compute)
 
     @router.post("/ice")
@@ -518,6 +567,145 @@ def make_arcade_router(auth_user) -> APIRouter:
             raise
         except Exception as exc:
             raise HTTPException(502, "Не удалось получить данные Telegram Gifts API.") from exc
+
+    async def _gift_catalog():
+        """Публичный каталог визуальных подарков для внутриигровой коллекции."""
+        return get_gift_catalog()
+
+    def _gift_item_view(item: UserGift) -> dict:
+        sticker = item.sticker_file_id or ""
+        image_url = (f"https://cdn.jsdelivr.net/gh/ssamy2/TG_Photos@main/webp/by_name/{sticker[4:]}.webp"
+                     if sticker.startswith("cdn:") else "")
+        return {"id": item.id, "key": item.gift_key, "name": item.gift_name,
+                "price": item.price / 100, "rarity": item.rarity,
+                "sticker_file_id": sticker, "image_url": image_url,
+                "animated": bool(item.sticker_animated),
+                "equipped_slot": item.equipped_slot,
+                "created_at": item.created_at.isoformat() if item.created_at else ""}
+
+    async def _gift_inventory(uid: int):
+        async with SessionLocal() as db:
+            rows = (await db.execute(select(UserGift).where(
+                UserGift.user_id == uid, UserGift.state == "owned").order_by(UserGift.created_at.desc(), UserGift.id.desc()))).scalars().all()
+            balance = await _bal(db, uid)
+        return {"items": [_gift_item_view(x) for x in rows], "balance": balance / 100}
+
+    def _gift_request_id(data: dict) -> str:
+        value = str(data.get("request_id") or "")
+        if not value or len(value) > 64:
+            raise HTTPException(400, "Некорректный идентификатор операции.")
+        return value
+
+    @router.get("/gift-catalog")
+    async def gift_catalog(request: Request):
+        uid = int((await auth_user(request))["id"])
+        items = [dict(item) for item in await _gift_catalog()]
+        inventory = await _gift_inventory(uid)
+        owned = {}
+        for item in inventory["items"]:
+            owned[item["key"]] = owned.get(item["key"], 0) + 1
+        for item in items:
+            item["owned"] = owned.get(item["key"], 0)
+        return {"items": items, "balance": inventory["balance"], "owned_count": len(inventory["items"])}
+
+    @router.get("/gift-inventory")
+    async def gift_inventory(request: Request):
+        uid = int((await auth_user(request))["id"])
+        return await _gift_inventory(uid)
+
+    @router.post("/gift-buy")
+    async def gift_buy(request: Request):
+        uid = int((await auth_user(request))["id"])
+        data = await request.json()
+        key, request_id = str(data.get("gift_key") or ""), _gift_request_id(data)
+        catalog = await _gift_catalog()
+        gift = next((x for x in catalog if x["key"] == key), None)
+        if not gift:
+            raise HTTPException(404, "Подарок больше не доступен в магазине.")
+        async with SessionLocal() as db:
+            async with db.begin():
+                previous = await db.scalar(select(GiftAction).where(GiftAction.request_id == request_id))
+                if previous:
+                    if previous.user_id != uid or previous.action != "buy":
+                        raise HTTPException(409, "Идентификатор уже использован.")
+                    return json.loads(previous.details)
+                await _prep(db, uid)
+                await _debit(db, uid, gift["price_cents"])
+                item = UserGift(user_id=uid, gift_key=gift["key"], price=gift["price_cents"], state="owned",
+                                gift_name=gift["name"], sticker_file_id=gift["sticker_file_id"],
+                                sticker_animated=gift["animated"], rarity=gift["rarity"], equipped_slot=-1, created_at=utcnow())
+                db.add(item)
+                await db.flush()
+                balance = await _bal(db, uid)
+                result = {"ok": True, "item": _gift_item_view(item), "balance": balance / 100}
+                db.add(GiftAction(user_id=uid, request_id=request_id, action="buy",
+                                  details=json.dumps(result, ensure_ascii=False), created_at=utcnow()))
+            return result
+
+    @router.post("/gift-equip")
+    async def gift_equip(request: Request):
+        uid = int((await auth_user(request))["id"])
+        data = await request.json()
+        try:
+            item_id, slot = int(data.get("item_id")), int(data.get("slot", 0))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Некорректный предмет профиля.")
+        if slot not in (-1, 0, 1, 2):
+            raise HTTPException(400, "Слот профиля должен быть от 0 до 2.")
+        async with SessionLocal() as db:
+            async with db.begin():
+                item = await db.scalar(select(UserGift).where(UserGift.id == item_id, UserGift.user_id == uid,
+                                                               UserGift.state == "owned").with_for_update())
+                if not item:
+                    raise HTTPException(404, "Предмет не найден в коллекции.")
+                if slot >= 0:
+                    await db.execute(update(UserGift).where(UserGift.user_id == uid, UserGift.state == "owned",
+                                                            UserGift.equipped_slot == slot).values(equipped_slot=-1))
+                item.equipped_slot = slot
+            return await _gift_inventory(uid)
+
+    @router.post("/gift-upgrade")
+    async def gift_upgrade(request: Request):
+        uid = int((await auth_user(request))["id"])
+        data = await request.json()
+        try:
+            source_id = int(data.get("source_id"))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Выберите предмет для апгрейда.")
+        target_key, request_id = str(data.get("target_key") or ""), _gift_request_id(data)
+        catalog = await _gift_catalog()
+        target = next((x for x in catalog if x["key"] == target_key), None)
+        if not target:
+            raise HTTPException(404, "Целевой подарок недоступен в магазине.")
+        async with SessionLocal() as db:
+            async with db.begin():
+                previous = await db.scalar(select(GiftAction).where(GiftAction.request_id == request_id))
+                if previous:
+                    if previous.user_id != uid or previous.action != "upgrade":
+                        raise HTTPException(409, "Идентификатор уже использован.")
+                    return json.loads(previous.details)
+                source = await db.scalar(select(UserGift).where(UserGift.id == source_id, UserGift.user_id == uid,
+                                                                 UserGift.state == "owned").with_for_update())
+                if not source:
+                    raise HTTPException(404, "Предмет уже использован или отсутствует.")
+                chance = min(9000, max(300, int(source.price * 8000 / max(1, target["price_cents"]))))
+                success = secrets.randbelow(10_000) < chance
+                source.state = "burned"
+                source.equipped_slot = -1
+                upgraded = None
+                if success:
+                    upgraded = UserGift(user_id=uid, gift_key=target["key"], price=target["price_cents"], state="owned",
+                                        gift_name=target["name"], sticker_file_id=target["sticker_file_id"],
+                                        sticker_animated=target["animated"], rarity=target["rarity"], equipped_slot=-1, created_at=utcnow())
+                    db.add(upgraded)
+                    await db.flush()
+                result = {"ok": True, "success": success, "chance": round(chance / 100, 2),
+                          "source_name": source.gift_name, "target_name": target["name"],
+                          "item": _gift_item_view(upgraded) if upgraded else None,
+                          "balance": (await _bal(db, uid)) / 100}
+                db.add(GiftAction(user_id=uid, request_id=request_id, action="upgrade",
+                                  details=json.dumps(result, ensure_ascii=False), created_at=utcnow()))
+            return result
 
     @router.get("/gifts")
     async def telegram_gifts(request: Request):
@@ -594,7 +782,9 @@ def make_arcade_router(auth_user) -> APIRouter:
             st = (await db.execute(select(func.count(CasinoBet.id), func.coalesce(func.sum(CasinoBet.bet), 0),
                                           func.coalesce(func.sum(CasinoBet.payout), 0))
                                    .where(CasinoBet.user_id == uid))).one()
-            inv = []  # Старые локальные сувениры не выдаются как Telegram NFT.
+            inv_rows = (await db.execute(select(UserGift).where(
+                UserGift.user_id == uid, UserGift.state == "owned").order_by(UserGift.created_at.desc()))).scalars().all()
+            inv = [_gift_item_view(x) for x in inv_rows]
         return {"id": uid, "name": u.first_name or user["name"], "username": u.username or "",
                 "balance": (u.balance_cents or 0) / 100, "rounds": int(st[0]), "wagered": int(st[1]) / 100,
                 "won": int(st[2]) / 100, "since": u.created_at.isoformat() if u.created_at else "", "inv": inv}
