@@ -353,7 +353,7 @@
 /* история множителей */
 .crash-hist{display:flex;gap:7px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}
 .crash-hist span{flex:none;padding:8px 13px;border-radius:99px;background:#1b2330;color:#cfd8e6;font-weight:800;font-size:14px}
-.crash-hist span.blue{background:#2563eb;color:#fff}.crash-hist span.gold{background:#fff;color:#111}
+.crash-hist span.blue{background:#2563eb;color:#fff}.crash-hist span.purple{background:#7c3aed;color:#fff}.crash-hist span.gold{background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#111}
 /* самолётик */
 .skin-plane{height:330px!important;background:#0b1f9e!important;border-color:#2c4fd0!important}
 .skin-plane .crash-world{perspective:none}

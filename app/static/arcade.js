@@ -353,7 +353,7 @@ function crashGame(root, resume, skin = 'rocket') {
   if (skin === 'plane') { $('kSub').textContent = 'Взлетай и забери выигрыш до ракеты'; $('kGo').innerHTML = `${ico('plane', 'button-art')} Взлёт`; }
   const cv = $('kCv'), cx = cv.getContext('2d'), g = S.cfg.growth;
   const stars = Array.from({length: 46}, () => ({x: Math.random(), y: Math.random() * 270, r: 1 + Math.random() * 1.6, a: .3 + Math.random() * .6, v: .3 + Math.random()}));
-  const renderHist = () => { const h = $('kHist'); if (h) h.innerHTML = S.hist.slice(0, 18).map(v => `<span class="${v >= 5 ? 'gold' : v >= 2 ? 'blue' : ''}">x${v.toFixed(2)}</span>`).join(''); };
+  const renderHist = () => { const h = $('kHist'); if (h) h.innerHTML = S.hist.slice(0, 15).map(v => { let cls = v >= 10 ? 'gold' : v >= 2 ? 'purple' : 'blue'; return `<span class="${cls}">x${v.toFixed(2)}</span>`; }).join(''); };
   const rocketEl = $('kRocket'), explosionEl = $('kExplosion');
   const colorFor = m => Number(m || 1) >= 5 ? '#f4c978' : '#70e6d0';
   const fit = () => { const d = devicePixelRatio || 1; cv.width = cv.clientWidth * d; cv.height = cv.clientHeight * d; cx.setTransform(d, 0, 0, d, 0, 0); };
@@ -648,9 +648,9 @@ const GAMES = {
   coin: {ico: ico('coin-head'), name: 'Монетка', tag: 'серия', desc: 'Угадывай подряд. Забрать или рискнуть — решаешь ты', mod: coinGame},
   mines: {ico: ico('mine'), name: 'Мины', tag: 'поле 5×5', desc: 'Открывай клетки и вовремя забирай выигрыш', mod: minesGame},
   crash: {ico: ico('rocket'), name: 'Ракета', tag: 'до ×1000', desc: 'Ракета растёт — успей нажать «Забрать»', mod: (r, res) => crashGame(r, res, res ? (localStorage.getItem('arc_skin') || 'rocket') : 'rocket')},
-  plane: {ico: ico('plane'), name: 'Самолётик', tag: 'до ×1000', desc: 'Взлетай над закатом и сойди с рейса вовремя', mod: (r, res) => { try { localStorage.setItem('arc_skin', 'plane'); } catch (_) {} return crashGame(r, res, 'plane'); }},
-  fish: {ico: ico('fish'), name: 'Ледяная рыбалка', tag: 'до ×50', desc: 'Закинь удочку — вытяни рыбку с множителем', mod: fishGame},
-  upgrade: {ico: ico('upgrade'), name: 'Апгрейдер', tag: 'подарки', desc: 'Баланс или NFT-подарок → подарок дороже', mod: upgraderGame},
+  plane: {ico: ico('plane'), name: 'Самолётик', tag: 'до ×1000', desc: 'Фаза ожидания → взлёт по параболе → забери до «УЛЕТЕЛ!»', mod: (r, res) => { try { localStorage.setItem('arc_skin', 'plane'); } catch (_) {} return crashGame(r, res, 'plane'); }},
+  fish: {ico: ico('fish'), name: 'Вытянуть рыбку', tag: 'до ×50', desc: 'Лунки на льду, риск и накопление множителя', mod: fishGame},
+  upgrade: {ico: ico('upgrade'), name: 'Апгрейдер', tag: 'NFT', desc: 'Ваш предмет → колесо шанса → желаемый NFT', mod: upgraderGame},
   gifts: {ico: ico('gift'), name: 'Подарки', tag: 'NFT', desc: 'Купить, продать и собрать коллекцию', mod: giftsGame},
   slots: {ico: ico('seven'), name: 'Слоты', tag: 'до ×120', desc: 'Барабаны и комбинации', mod: slotsGame}
 };
