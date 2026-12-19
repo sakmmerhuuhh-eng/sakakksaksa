@@ -5,6 +5,7 @@
   <meta name="theme-color" content="#f5f7fa"><title>OWERPASS STORE</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="/static/style.css?v=13">
+  <link rel="stylesheet" href="/static/arcade.css?v=14">
 </head>
 <body class="app-loading season-winter">
 <canvas id="snowCanvas" aria-hidden="true"></canvas>
@@ -40,16 +41,15 @@
     <button id="more" class="primary" type="button" hidden>Показать ещё</button>
   </section>
   <section class="casino-page" id="tab-casino" data-view="casino" hidden>
-    <div class="casino-hero"><div class="casino-orb orb-one"></div><div class="casino-orb orb-two"></div><div class="eyebrow">OWERPASS · FAIR PLAY</div><h2>Казино <span>без лишнего шума.</span></h2><p>Игры на общем балансе магазина. Правила и вероятности открыты до ставки.</p><div class="casino-wallet"><small>ВАШ БАЛАНС</small><b id="casinoBalance">—</b><i>Общий баланс Owerpass Store</i></div></div>
-    <div class="casino-notice">Вероятности фиксированы и одинаковы для всех игроков. Каждый раунд рассчитывается на сервере; после игры доступны seed и hash для проверки.</div>
-    <div class="casino-games">
-      <article class="casino-game dice-card"><div class="game-icon">🎲</div><div class="game-meta"><b>Dice</b><span>47% · выплата 2.02x</span></div><div class="game-desc">Бросок кубика · шанс выигрыша 47%</div><button type="button" data-casino-game="dice">Играть <span>→</span></button></article>
-      <article class="casino-game coin-card"><div class="game-icon">🪙</div><div class="game-meta"><b>Монетка</b><span>50% · выплата 1.94x</span></div><div class="game-desc">Орёл или решка · фиксированная выплата</div><button type="button" data-casino-game="coinflip">Играть <span>→</span></button></article>
-      <article class="casino-game mines-card"><div class="game-icon">💣</div><div class="game-meta"><b>Мины</b><span>Поле 5 × 5</span></div><div class="game-desc">Выбери число мин и безопасных клеток</div><button type="button" data-casino-game="mines">Играть <span>→</span></button></article>
-      <article class="casino-game crash-card"><div class="game-icon">🚀</div><div class="game-meta"><b>Краш</b><span>Автостоп 1.10x–20x</span></div><div class="game-desc">Укажи множитель автоматической остановки</div><button type="button" data-casino-game="crash">Играть <span>→</span></button></article>
-    </div>
-    <div class="casino-history-head"><div><div class="eyebrow">ВАШИ РАУНДЫ</div><h3>История игр</h3></div><button type="button" id="casinoHistoryRefresh">Обновить ↻</button></div><div id="casinoHistory" class="casino-history"><div class="casino-empty">История появится после первой игры.</div></div>
+    <div class="casino-hero"><div class="casino-orb orb-one"></div><div class="casino-orb orb-two"></div><div class="eyebrow">OWERPASS · АРКАДА</div><h2>Аркада <span>на игровых фишках.</span></h2><p>Играй ради удовольствия: фишки виртуальные, не связаны с балансом магазина и не тратятся на покупки.</p>
+      <div class="casino-wallet"><small>ТВОИ ФИШКИ</small><b><span id="arcChips">—</span> 💠</b><i>Игровой баланс · бонус на колесе каждые 6 часов</i></div>
+      <div class="arc-hero-actions"><button type="button" class="arc-bonus" id="arcBonus">🎡 Колесо бонусов</button><button type="button" class="arc-icon" id="arcSound" aria-label="Звук">🔊</button></div></div>
+    <div id="arcResume" style="margin-top:13px"></div>
+    <div class="casino-notice">Фишки нельзя купить или вывести. Каждый раунд provably fair: хэш seed известен до игры, а после раунда его можно проверить. Ты решаешь, как рисковать и когда забрать выигрыш — но шанс отдельного броска не зависит от нажатий.</div>
+    <div class="casino-games" id="arcGames"></div>
+    <div class="casino-history-head"><div><div class="eyebrow">ТВОИ РАУНДЫ</div><h3>История игр</h3></div><button type="button" onclick="window.Arcade?.onTab()">Обновить ↻</button></div><div id="arcHistory" class="casino-history"><div class="casino-empty">История появится после первой игры.</div></div>
   </section>
+  <div class="arcade" id="arcade" hidden></div>
   <section class="section-card" id="ordersSection" data-view="orders" hidden>
     <div class="eyebrow">ПОКУПКИ</div><h2>Мои заказы</h2>
     <div id="orders" class="orders"></div>
@@ -79,5 +79,6 @@
 </nav>
 <div id="toast" role="status"></div>
 <div class="modal" id="modal" hidden><div class="modal-card" role="dialog" aria-modal="true"><button class="modal-close" id="modalClose" type="button" aria-label="Закрыть">×</button><div id="modalBody"></div></div></div>
-<script src="/static/app.js?v=13"></script>
+<script src="/static/app.js?v=14"></script>
+<script src="/static/arcade.js?v=14"></script>
 </body></html>

@@ -296,10 +296,7 @@ function switchTab(requested) {
     button.setAttribute('aria-current', active ? 'page' : 'false');
   });
   if (page === 'orders' && me) loadOrders();
-  if (page === 'casino') {
-    $('casinoBalance').textContent = money(me?.balance);
-    if (me) loadCasinoHistory(); else loadMe().then(() => loadCasinoHistory());
-  }
+  if (page === 'casino') window.Arcade?.onTab();
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 $('bottomNav')?.addEventListener('click', event => {
@@ -310,7 +307,7 @@ const requestedTab = new URLSearchParams(location.search).get('tab') ||
   new URLSearchParams(location.hash.replace(/^#/, '')).get('tab') || location.hash.slice(1).split('&')[0];
 switchTab(requestedTab);
 tg?.setHeaderColor?.('#080d17'); tg?.setBackgroundColor?.('#080d17'); tg?.setBottomBarColor?.('#080d17');
-tg?.disableVerticalSwipes?.(); tg?.BackButton?.onClick(closeModal);
+tg?.disableVerticalSwipes?.(); tg?.BackButton?.onClick(() => { if (!window.Arcade?.handleBack()) closeModal(); });
 tg?.onEvent?.('activated', loadMe);
 
 window.addEventListener('load', () => {
@@ -320,62 +317,7 @@ window.addEventListener('load', () => {
 });
 
 
-/* ---------- казино Mini App ---------- */
-let casinoBusy = false;
-const casinoNames = {dice:'Dice', coinflip:'Монетка', mines:'Мины', crash:'Краш'};
-async function loadCasinoHistory() {
-  if (!initData()) { $('casinoHistory').innerHTML = '<div class="casino-empty">Откройте Mini App через Telegram-бота.</div>'; return; }
-  try {
-    const rows = await api('/api/casino/history');
-    $('casinoHistory').innerHTML = rows.length ? rows.map(x => `<div class="casino-history-row"><div><b>#${x.id} · ${esc(casinoNames[x.game] || x.game)}</b><small>${esc(x.created_at.replace('T',' ').slice(0,16))}</small></div><div><b>${money(x.payout)}</b><small>ставка ${money(x.bet)}</small></div></div>`).join('') : '<div class="casino-empty">История появится после первой игры.</div>';
-  } catch (e) { $('casinoHistory').innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; }
-}
-function casinoModal(game) {
-  const extra = game === 'dice' ? `<label class="casino-field">Порог выигрыша: <b id="diceThresholdValue">47%</b><input id="diceThreshold" type="range" min="2" max="98" value="47"><small id="dicePreview">Предпросмотр множителя: 2.02x</small></label>` :
-    game === 'mines' ? `<label class="casino-field">Количество мин (1–10)<input id="casinoMines" type="number" min="1" max="10" value="5"></label><label class="casino-field">Число безопасных выборов<input id="casinoPicks" type="number" min="1" max="24" value="1"></label>` :
-    game === 'crash' ? `<label class="casino-field">Автостоп (1.10–20.00x)<input id="casinoTarget" type="number" min="1.1" max="20" step="0.01" value="2.00"></label><div class="crash-preview"><svg viewBox="0 0 300 92" role="img" aria-label="Предпросмотр растущей кривой"><path d="M4 84 C65 82 92 74 130 61 S210 28 296 5"/></svg><span>Автоматическая остановка по выбранному множителю</span></div>` : '';
-  const balance = Number(me?.balance || 0);
-  openModal(`<div class="casino-modal"><div class="casino-modal-icon">${({dice:'🎲',coinflip:'🪙',mines:'💣',crash:'🚀'})[game]}</div><div class="eyebrow">НОВЫЙ РАУНД</div><h3>${esc(casinoNames[game])}</h3><p>${game==='dice'?'Порог 2–98% · серверный RTP около 95%':game==='coinflip'?'Орёл или решка · выплата 1.94x':game==='mines'?'Поле 5×5 · от 1 до 10 мин':'Краш · автостоп от 1.10x до 20.00x'}</p><div class="stake-control"><button type="button" id="stakeMinus" aria-label="Уменьшить ставку">−</button><label class="casino-field">Ставка, ₴<input id="casinoBet" type="number" min="5" max="500" step="0.01" value="5" inputmode="decimal"></label><button type="button" id="stakePlus" aria-label="Увеличить ставку">+</button></div><div class="quick stake-quick">${[50,100,500].map(v=>`<button type="button" data-stake="${v}">${v}</button>`).join('')}<button type="button" data-stake="max">MAX</button></div>${extra}<button type="button" class="primary casino-play" id="casinoPlay">Подтвердить ставку <span>→</span></button><small class="casino-legal">Баланс: ${money(balance)} · ставка 5–500 ₴ · максимальная выплата 10 000 ₴.</small>${balance<5?'<button type="button" class="primary" id="casinoTopup">Пополнить баланс</button>':''}</div>`);
-  const betInput = $('casinoBet');
-  $('stakeMinus').onclick = () => { betInput.value = Math.max(5, Number(betInput.value || 5)-5).toFixed(2); };
-  $('stakePlus').onclick = () => { betInput.value = Math.min(500, Number(betInput.value || 5)+5).toFixed(2); };
-  document.querySelectorAll('[data-stake]').forEach(b => b.onclick = () => {
-    const value = b.dataset.stake === 'max' ? Math.min(500, balance) : Number(b.dataset.stake);
-    betInput.value = Math.max(5, value).toFixed(2);
-  });
-  if (game === 'dice') {
-    const slider = $('diceThreshold');
-    const preview = () => { const threshold=Number(slider.value); $('diceThresholdValue').textContent=`${threshold}%`; $('dicePreview').textContent=`Предпросмотр множителя: ${(95/threshold).toFixed(2)}x`; };
-    slider.addEventListener('input', preview); preview();
-  }
-  $('casinoTopup')?.addEventListener('click', openTopup);
-  $('casinoPlay').onclick = () => playMiniCasino(game);
-}
-async function playMiniCasino(game) {
-  if (casinoBusy) return;
-  const bet = Number($('casinoBet')?.value);
-  if (!Number.isFinite(bet) || bet < 5 || bet > 500) return toast('Ставка должна быть от 5 до 500 ₴.');
-  const payload = {game, bet, request_id: crypto.randomUUID()};
-  if (game === 'dice') payload.threshold = Number($('diceThreshold').value);
-  if (game === 'mines') { payload.mines = Number($('casinoMines').value); payload.picks = Number($('casinoPicks').value); }
-  if (game === 'crash') payload.target = Number($('casinoTarget').value);
-  if (game === 'mines' && (!Number.isInteger(payload.mines) || !Number.isInteger(payload.picks) || payload.mines<1 || payload.mines>10 || payload.picks<1 || payload.picks>25-payload.mines)) return toast('Проверьте число мин и безопасных клеток.');
-  if (game === 'crash' && (!Number.isFinite(payload.target) || payload.target<1.1 || payload.target>20)) return toast('Автостоп должен быть от 1.10x до 20.00x.');
-  casinoBusy = true; const button = $('casinoPlay'); button.disabled = true; button.innerHTML = '<span class="casino-spinner"></span> Рассчитываем…';
-  try {
-    const result = await api('/api/casino/play', {method:'POST', body:JSON.stringify(payload)});
-    const rollingIcon = $('modalBody').querySelector('.casino-modal-icon');
-    if (rollingIcon) { rollingIcon.classList.add(game === 'coinflip' ? 'coin-rolling' : 'casino-rolling'); await new Promise(resolve => setTimeout(resolve, 600)); }
-    const previousBalance = Number(me?.balance || 0); me.balance = result.balance;
-    animateCasinoBalance(previousBalance, me.balance);
-    const won = result.win;
-    $('modalBody').innerHTML = `<div class="casino-result ${won?'won':'lost'}"><div class="result-burst">${won?'✦':'·'}</div><div class="eyebrow">РАУНД #${result.bet_id}</div><h3>${won?'Вы выиграли!':'В этот раз без выигрыша'}</h3><div class="result-payout">${money(result.payout)}</div><p>${esc(result.details)}</p><div class="result-fair"><small>SHA-256 HASH · ЗАФИКСИРОВАН ДО РАУНДА</small><code>${esc(result.seed_hash)}</code><small>SERVER SEED · ОТКРЫТ ПОСЛЕ РАУНДА</small><code>${esc(result.seed)}</code><small>NONCE · ${result.nonce}</small></div><button type="button" class="fair-verify" id="fairVerify">Проверить честность раунда</button><small id="fairStatus" aria-live="polite"></small><button type="button" class="primary" id="casinoAgain">Ещё раунд</button><button type="button" class="casino-secondary" id="casinoCloseResult">Закрыть</button></div>`;
-    $('fairVerify').onclick = async () => { try { const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(result.seed)); const hash=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join(''); $('fairStatus').textContent=hash===result.seed_hash?'✓ Hash совпадает с seed.':'✕ Hash не совпадает.'; } catch (_) { $('fairStatus').textContent='Проверка недоступна в этом браузере.'; } }; $('casinoAgain').onclick = () => casinoModal(game); $('casinoCloseResult').onclick = closeModal; if(won && result.multiplier>=100000) launchCasinoConfetti(); loadCasinoHistory();
-  } catch (e) { toast(e.message); button.disabled = false; button.innerHTML = 'Подтвердить ставку <span>→</span>'; }
-  finally { casinoBusy = false; }
-}
-document.querySelectorAll('[data-casino-game]').forEach(b => b.addEventListener('click', () => casinoModal(b.dataset.casinoGame)));
-$('casinoHistoryRefresh')?.addEventListener('click', loadCasinoHistory);
+/* Казино (аркада на игровых фишках) вынесено в arcade.js */
 
 
 /* ---------- зимний сезон: лёгкий canvas-снег с паузой в фоне ---------- */
@@ -433,17 +375,3 @@ $('seasonToggle')?.addEventListener('click',()=>{
 });
 window.addEventListener('resize',()=>{if(snowEnabled){resizeSnow();if(snowReduced)drawSnow(false);}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(snowFrame)cancelAnimationFrame(snowFrame);snowFrame=0;}else if(snowEnabled)startSnow();});
-
-function animateCasinoBalance(from, to) {
-  const started=performance.now(), duration=400;
-  function tick(now) { const p=Math.min(1,(now-started)/duration), eased=1-Math.pow(1-p,3), value=from+(to-from)*eased;
-    $('balanceValue').textContent=money(value); $('casinoBalance').textContent=money(value);
-    if(p<1) requestAnimationFrame(tick); }
-  requestAnimationFrame(tick);
-}
-function launchCasinoConfetti() {
-  if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-  const layer=document.createElement('div'); layer.className='casino-confetti';
-  for(let i=0;i<24;i++){const piece=document.createElement('i');piece.style.setProperty('--x',`${Math.random()*100}%`);piece.style.setProperty('--delay',`${Math.random()*.25}s`);piece.style.setProperty('--spin',`${Math.random()*540-270}deg`);layer.appendChild(piece);}
-  $('modalBody').appendChild(layer); setTimeout(()=>layer.remove(),1500);
-}

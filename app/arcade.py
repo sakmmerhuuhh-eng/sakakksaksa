@@ -1,0 +1,464 @@
+"""Аркада OWERPASS на ИГРОВЫЕ ФИШКИ.
+
+Фишки лежат в отдельном кошельке users.play_cents. Они НЕ связаны с балансом магазина
+(users.balance_cents): их нельзя купить, вывести или потратить в каталоге.
+Внутри все суммы — целые «сотые» фишки (100 = 1 фишка), множители — basis points (10000 = 1.00x).
+
+Каждый раунд provably fair: хэш server_seed показывается до игры, seed раскрывается после.
+Результат = HMAC-SHA256(server_seed, "client_seed:nonce:label"). Выбор игрока меняет риск и момент
+выхода (сколько мин, когда забрать выигрыш), но не вероятность отдельного броска.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import math
+import secrets
+import time
+from datetime import timedelta
+from decimal import Decimal, ROUND_HALF_UP
+
+from fastapi import APIRouter, HTTPException, Request
+from sqlalchemy import or_, select, update, func
+
+from .db import ArcadeRound, CasinoBet, SessionLocal, User, utcnow
+
+RTP = 0.97                      # теоретический возврат Dice / Mines / Coin / Crash
+START_CHIPS = 1_000_00          # стартовый подарок
+MIN_BET = 10_00
+MAX_BET = 10_000_00
+MAX_PAYOUT = 500_000_00
+BONUS_EVERY = 6 * 3600          # колесо бонусов раз в 6 часов
+WHEEL = [(100, 24), (150, 20), (200, 16), (250, 14), (300, 10), (400, 8), (500, 6), (1000, 2)]  # (фишек, вес)
+GROWTH = 0.12                   # Crash: множитель = e^(GROWTH * секунды)
+COIN_MAX = 10                   # серия монетки; на 10-й победе выплата автоматически
+SLOTS = [("💎", 1, 120), ("7️⃣", 2, 50), ("🔔", 4, 20), ("🍋", 6, 10), ("🍒", 9, 8), ("❄️", 10, 5)]  # символ, вес, x за 3 в ряд
+SLOT_TWO_CHERRY, SLOT_ONE_CHERRY = 20_000, 4_000
+
+
+# ---------------------------------------------------------------- честность
+def commit(seed: str) -> str:
+    return hashlib.sha256(seed.encode()).hexdigest()
+
+
+def fi(seed: str, cs: str, nonce: int, label: str) -> int:
+    d = hmac.new(seed.encode(), f"{cs}:{nonce}:{label}".encode(), hashlib.sha256).digest()
+    return int.from_bytes(d[:8], "big")
+
+
+def fu(seed: str, cs: str, nonce: int, label: str) -> float:
+    return fi(seed, cs, nonce, label) / 2 ** 64
+
+
+def mines_positions(r: ArcadeRound, count: int) -> list[int]:
+    order = sorted(range(25), key=lambda x: fi(r.seed, r.client_seed, r.nonce, f"board:{x}"))
+    return sorted(order[:count])
+
+
+def mines_mult(m: int, k: int) -> int:
+    if k <= 0:
+        return 10_000
+    p = 1.0
+    for i in range(k):
+        p *= (25 - m - i) / (25 - i)
+    return max(10_000, int(RTP / p * 10_000))
+
+
+def coin_mult(n: int) -> int:
+    m = 10_000
+    for _ in range(n):
+        m = m * 194 // 100
+    return m
+
+
+def crash_point(r: ArcadeRound) -> int:
+    u = fu(r.seed, r.client_seed, r.nonce, "crash")
+    return min(10_000_000, max(10_000, int(RTP / max(1e-12, 1 - u) * 10_000)))
+
+
+def mult_at(t: float) -> int:
+    return int(10_000 * math.exp(GROWTH * max(0.0, t)))
+
+
+# ---------------------------------------------------------------- кошелёк
+def _cents(v) -> int:
+    try:
+        c = int((Decimal(str(v)) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    except Exception:
+        raise HTTPException(400, "Укажите корректную ставку.")
+    if not MIN_BET <= c <= MAX_BET:
+        raise HTTPException(400, "Ставка: от 10 до 10 000 фишек.")
+    return c
+
+
+async def _prep(db, uid: int) -> int:
+    """Проверяет профиль и один раз выдаёт стартовые фишки. Возвращает баланс."""
+    if not await db.scalar(select(User.user_id).where(User.user_id == uid).with_for_update()):
+        raise HTTPException(404, "Профиль не найден. Нажмите /start в боте.")
+    await db.execute(update(User).where(User.user_id == uid, or_(User.play_init == False, User.play_init.is_(None)))  # noqa: E712
+                     .values(play_init=True, play_cents=func.coalesce(User.play_cents, 0) + START_CHIPS))
+    return await _bal(db, uid)
+
+
+async def _bal(db, uid: int) -> int:
+    return int(await db.scalar(select(User.play_cents).where(User.user_id == uid)) or 0)
+
+
+async def _debit(db, uid: int, amount: int):
+    res = await db.execute(update(User).where(User.user_id == uid, User.play_cents >= amount)
+                           .values(play_cents=User.play_cents - amount))
+    if res.rowcount != 1:
+        raise HTTPException(400, "Недостаточно фишек. Заберите бонус на колесе!")
+
+
+async def _credit(db, uid: int, amount: int):
+    if amount > 0:
+        await db.execute(update(User).where(User.user_id == uid).values(play_cents=User.play_cents + amount))
+
+
+async def _guard(db, uid: int):
+    """Антифлуд + запрет двух одновременных раундов (крэш-раунды сначала доигрываются по времени)."""
+    now = utcnow()
+    last = await db.scalar(select(func.max(ArcadeRound.created_at)).where(ArcadeRound.user_id == uid))
+    if last and (now - last).total_seconds() < 0.4:
+        raise HTTPException(429, "Слишком быстро — секунду…")
+    cnt = await db.scalar(select(func.count(ArcadeRound.id)).where(
+        ArcadeRound.user_id == uid, ArcadeRound.created_at >= now - timedelta(hours=1)))
+    if (cnt or 0) >= 1500:
+        raise HTTPException(429, "Лимит раундов в час. Отдохните немного.")
+    active = (await db.execute(select(ArcadeRound).where(
+        ArcadeRound.user_id == uid, ArcadeRound.state == "active").with_for_update())).scalars().all()
+    for a in active:
+        if a.game == "crash":
+            await _crash_resolve(db, a, time.time())
+    if any(a.state == "active" for a in active):
+        raise HTTPException(409, "Сначала завершите текущий раунд.")
+
+
+async def _create(db, uid: int, game: str, bet: int, data: dict, rid: str):
+    seed = secrets.token_hex(32)
+    r = ArcadeRound(user_id=uid, game=game, state="active", bet=bet, data=json.dumps(data), seed=seed,
+                    seed_hash=commit(seed), client_seed=str(uid), nonce=int(time.time() * 1_000_000),
+                    request_id=rid, created_at=utcnow())
+    db.add(r)
+    await db.flush()
+    return r
+
+
+async def _finish(db, r: ArcadeRound, payout: int, mult: int, data: dict):
+    payout = min(max(0, int(payout)), MAX_PAYOUT)
+    r.state, r.payout, r.multiplier, r.data, r.finished_at = "done", payout, int(mult), json.dumps(data), utcnow()
+    await _credit(db, r.user_id, payout)
+    db.add(CasinoBet(user_id=r.user_id, game=f"play:{r.game}", bet=r.bet, multiplier=int(mult), payout=payout,
+                     seed=r.seed, seed_hash=r.seed_hash, client_seed=r.client_seed, nonce=r.nonce,
+                     callback_id=f"arcade:{r.id}", details="Игровые фишки", created_at=utcnow()))
+
+
+async def _crash_resolve(db, r: ArcadeRound, now: float):
+    if r.state != "active":
+        return
+    d = json.loads(r.data)
+    cur, crash, auto = mult_at(now - d["t0"]), d["crash"], d.get("auto", 0)
+    if auto and crash >= auto and cur >= auto:                      # автовывод сработал раньше краша
+        await _finish(db, r, r.bet * auto // 10_000, auto, {**d, "cash": auto})
+    elif cur >= crash:                                               # ракета улетела
+        await _finish(db, r, 0, 0, {**d, "crashed": True})
+
+
+# ---------------------------------------------------------------- представление
+def _view(r: ArcadeRound, bal: int) -> dict:
+    d = json.loads(r.data)
+    done = r.state == "done"
+    out = {"round_id": r.id, "game": r.game, "state": r.state, "bet": r.bet / 100, "balance": bal / 100,
+           "hash": r.seed_hash}
+    if r.game == "mines":
+        m, rev = d["m"], d["rev"]
+        out.update(mines=m, revealed=rev, mult=mines_mult(m, len(rev)) / 10_000,
+                   next_mult=mines_mult(m, len(rev) + 1) / 10_000 if len(rev) < 25 - m else None)
+        if done:
+            out.update(board=mines_positions(r, m), hit=d.get("hit"))
+    elif r.game == "coin":
+        n = d["n"]
+        out.update(streak=n, flips=d["flips"], mult=coin_mult(n) / 10_000, next_mult=coin_mult(n + 1) / 10_000,
+                   max=COIN_MAX)
+    elif r.game == "crash":
+        out.update(auto=d.get("auto", 0) / 10_000, elapsed=round(time.time() - d["t0"], 3))
+        if done:
+            out.update(crash=d["crash"] / 10_000, cash=d.get("cash", 0) / 10_000)
+    else:
+        out["result"] = d
+    if done:
+        out.update(payout=r.payout / 100, multiplier=r.multiplier / 10_000, win=r.payout > r.bet, seed=r.seed,
+                   nonce=r.nonce, client_seed=r.client_seed)
+    return out
+
+
+def _config() -> dict:
+    return {"min": MIN_BET / 100, "max": MAX_BET / 100, "rtp": RTP, "growth": GROWTH, "coin_max": COIN_MAX,
+            "wheel": [w for w, _ in WHEEL], "bonus_every": BONUS_EVERY,
+            "slots": [{"s": s, "x": x} for s, _, x in SLOTS], "slots_two": SLOT_TWO_CHERRY / 10_000,
+            "slots_one": SLOT_ONE_CHERRY / 10_000}
+
+
+# ---------------------------------------------------------------- роутер
+def make_arcade_router(auth_user) -> APIRouter:
+    router = APIRouter(prefix="/api/arcade")
+
+    async def _instant(uid: int, game: str, bet: int, rid: str, compute):
+        async with SessionLocal() as db:
+            async with db.begin():
+                await _prep(db, uid)
+                dup = (await db.execute(select(ArcadeRound).where(ArcadeRound.request_id == rid))).scalar_one_or_none()
+                if dup:
+                    if dup.user_id != uid:
+                        raise HTTPException(400, "Некорректный идентификатор раунда.")
+                    return _view(dup, await _bal(db, uid))
+                await _guard(db, uid)
+                await _debit(db, uid, bet)
+                r = await _create(db, uid, game, bet, {}, rid)
+                mult, data = compute(r)
+                await _finish(db, r, bet * mult // 10_000, mult, data)
+                return _view(r, await _bal(db, uid))
+
+    def _rid(data) -> str:
+        rid = str(data.get("request_id") or "")
+        if not rid or len(rid) > 64:
+            raise HTTPException(400, "Некорректный идентификатор раунда.")
+        return rid
+
+    @router.get("/state")
+    async def state(request: Request):
+        user = await auth_user(request)
+        uid = user["id"]
+        async with SessionLocal() as db:
+            async with db.begin():
+                bal = await _prep(db, uid)
+                active = (await db.execute(select(ArcadeRound).where(
+                    ArcadeRound.user_id == uid, ArcadeRound.state == "active").with_for_update())).scalars().all()
+                for a in active:
+                    if a.game == "crash":
+                        await _crash_resolve(db, a, time.time())
+                bal = await _bal(db, uid)
+                bonus_at = await db.scalar(select(User.play_bonus_at).where(User.user_id == uid))
+                cur = next((a for a in active if a.state == "active"), None)
+                wait = 0
+                if bonus_at:
+                    wait = max(0, int(BONUS_EVERY - (utcnow() - bonus_at).total_seconds()))
+                return {"balance": bal / 100, "bonus_in": wait, "active": _view(cur, bal) if cur else None,
+                        "config": _config()}
+
+    @router.post("/bonus")
+    async def bonus(request: Request):
+        uid = (await auth_user(request))["id"]
+        pick = secrets.randbelow(sum(w for _, w in WHEEL))
+        seg = 0
+        for i, (_, w) in enumerate(WHEEL):
+            if pick < w:
+                seg = i
+                break
+            pick -= w
+        amount = WHEEL[seg][0] * 100
+        now = utcnow()
+        async with SessionLocal() as db:
+            async with db.begin():
+                await _prep(db, uid)
+                res = await db.execute(update(User).where(
+                    User.user_id == uid, or_(User.play_bonus_at.is_(None), User.play_bonus_at <= now - timedelta(seconds=BONUS_EVERY))
+                ).values(play_bonus_at=now, play_cents=User.play_cents + amount))
+                if res.rowcount != 1:
+                    raise HTTPException(429, "Колесо ещё перезаряжается.")
+                return {"segment": seg, "amount": amount / 100, "balance": (await _bal(db, uid)) / 100,
+                        "bonus_in": BONUS_EVERY}
+
+    @router.post("/dice")
+    async def dice(request: Request):
+        uid = (await auth_user(request))["id"]
+        data = await request.json()
+        bet, rid = _cents(data.get("bet")), _rid(data)
+        mode = "over" if data.get("mode") == "over" else "under"
+        try:
+            target = int(data.get("target"))
+            if not 2 <= target <= 98:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Порог должен быть от 2 до 98.")
+        wins = target * 100 if mode == "under" else (100 - target) * 100   # из 10 000 исходов
+
+        def compute(r):
+            roll = fi(r.seed, r.client_seed, r.nonce, "dice") % 10_000
+            win = roll < target * 100 if mode == "under" else roll >= target * 100
+            mult = int(RTP * 10_000 * 10_000 / wins)
+            return (mult if win else 0), {"roll": roll / 100, "mode": mode, "target": target,
+                                          "chance": wins / 100, "mult": mult / 10_000}
+        return await _instant(uid, "dice", bet, rid, compute)
+
+    @router.post("/slots")
+    async def slots(request: Request):
+        uid = (await auth_user(request))["id"]
+        data = await request.json()
+        bet, rid = _cents(data.get("bet")), _rid(data)
+        total = sum(w for _, w, _ in SLOTS)
+
+        def compute(r):
+            reels = []
+            for i in range(3):
+                n = fi(r.seed, r.client_seed, r.nonce, f"reel:{i}") % total
+                for idx, (_, w, _) in enumerate(SLOTS):
+                    if n < w:
+                        reels.append(idx)
+                        break
+                    n -= w
+            cherries = sum(1 for x in reels if SLOTS[x][0] == "🍒")
+            if reels[0] == reels[1] == reels[2]:
+                mult, line = SLOTS[reels[0]][2] * 10_000, "three"
+            elif cherries == 2:
+                mult, line = SLOT_TWO_CHERRY, "two"
+            elif cherries == 1:
+                mult, line = SLOT_ONE_CHERRY, "one"
+            else:
+                mult, line = 0, "none"
+            return mult, {"reels": reels, "line": line}
+        return await _instant(uid, "slots", bet, rid, compute)
+
+    @router.post("/start")
+    async def start(request: Request):
+        uid = (await auth_user(request))["id"]
+        data = await request.json()
+        game = str(data.get("game") or "")
+        if game not in ("mines", "coin", "crash"):
+            raise HTTPException(400, "Неизвестная игра.")
+        bet, rid = _cents(data.get("bet")), _rid(data)
+        if game == "mines":
+            try:
+                m = int(data.get("mines"))
+                if not 1 <= m <= 24:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise HTTPException(400, "Мин должно быть от 1 до 24.")
+            init = {"m": m, "rev": []}
+        elif game == "coin":
+            init = {"n": 0, "flips": []}
+        else:
+            auto = 0
+            if data.get("auto"):
+                try:
+                    auto = int(Decimal(str(data["auto"])) * 10_000)
+                    if not 11_000 <= auto <= 10_000_000:
+                        raise ValueError
+                except Exception:
+                    raise HTTPException(400, "Автовывод: от 1.10x до 1000x.")
+            init = {"auto": auto}
+        async with SessionLocal() as db:
+            async with db.begin():
+                await _prep(db, uid)
+                dup = (await db.execute(select(ArcadeRound).where(ArcadeRound.request_id == rid))).scalar_one_or_none()
+                if dup:
+                    if dup.user_id != uid:
+                        raise HTTPException(400, "Некорректный идентификатор раунда.")
+                    return _view(dup, await _bal(db, uid))
+                await _guard(db, uid)
+                await _debit(db, uid, bet)
+                r = await _create(db, uid, game, bet, init, rid)
+                if game == "crash":
+                    r.data = json.dumps({**init, "crash": crash_point(r), "t0": time.time()})
+                return _view(r, await _bal(db, uid))
+
+    @router.post("/action")
+    async def action(request: Request):
+        uid = (await auth_user(request))["id"]
+        data = await request.json()
+        act = str(data.get("action") or "")
+        try:
+            rid_ = int(data.get("round_id"))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Нет раунда.")
+        async with SessionLocal() as db:
+            async with db.begin():
+                r = (await db.execute(select(ArcadeRound).where(
+                    ArcadeRound.id == rid_, ArcadeRound.user_id == uid).with_for_update())).scalar_one_or_none()
+                if not r:
+                    raise HTTPException(404, "Раунд не найден.")
+                if r.state == "active":
+                    d = json.loads(r.data)
+                    if r.game == "mines":
+                        await _mines_act(db, r, d, act, data)
+                    elif r.game == "coin":
+                        await _coin_act(db, r, d, act, data)
+                    elif r.game == "crash":
+                        await _crash_act(db, r, d, act, data)
+                return _view(r, await _bal(db, uid))
+
+    async def _mines_act(db, r, d, act, data):
+        m, rev = d["m"], d["rev"]
+        if act == "reveal":
+            try:
+                idx = int(data.get("index"))
+            except (TypeError, ValueError):
+                raise HTTPException(400, "Клетка?")
+            if not 0 <= idx < 25 or idx in rev:
+                raise HTTPException(400, "Клетка недоступна.")
+            if idx in mines_positions(r, m):
+                await _finish(db, r, 0, 0, {**d, "hit": idx})
+                return
+            rev.append(idx)
+            if len(rev) == 25 - m:                                   # поле зачищено — автовыплата
+                mult = mines_mult(m, len(rev))
+                await _finish(db, r, r.bet * mult // 10_000, mult, d)
+            else:
+                r.data = json.dumps(d)
+        elif act == "cashout":
+            if not rev:                                              # ничего не открыто — возврат ставки
+                await _finish(db, r, r.bet, 10_000, d)
+                return
+            mult = mines_mult(m, len(rev))
+            await _finish(db, r, r.bet * mult // 10_000, mult, d)
+
+    async def _coin_act(db, r, d, act, data):
+        if act == "flip":
+            side = data.get("side")
+            if side not in ("h", "t"):
+                raise HTTPException(400, "Выберите орла или решку.")
+            res = "h" if fi(r.seed, r.client_seed, r.nonce, f"flip:{d['n']}") % 2 == 0 else "t"
+            d["flips"].append({"pick": side, "res": res})
+            if res != side:
+                await _finish(db, r, 0, 0, d)
+                return
+            d["n"] += 1
+            if d["n"] >= COIN_MAX:
+                mult = coin_mult(d["n"])
+                await _finish(db, r, r.bet * mult // 10_000, mult, d)
+            else:
+                r.data = json.dumps(d)
+        elif act == "cashout":
+            if d["n"] == 0:
+                await _finish(db, r, r.bet, 10_000, d)
+                return
+            mult = coin_mult(d["n"])
+            await _finish(db, r, r.bet * mult // 10_000, mult, d)
+
+    async def _crash_act(db, r, d, act, data):
+        now = time.time()
+        await _crash_resolve(db, r, now)                             # краш/автовывод по серверному времени
+        if r.state != "active" or act != "cashout":
+            return
+        try:
+            claimed = float(data.get("t"))
+        except (TypeError, ValueError):
+            claimed = now - d["t0"]
+        t = min(max(0.0, claimed), now - d["t0"])                    # нельзя «заявить» время из будущего
+        mult = max(10_000, mult_at(t))
+        await _finish(db, r, r.bet * mult // 10_000, mult, {**d, "cash": mult})
+
+    @router.get("/history")
+    async def history(request: Request):
+        uid = (await auth_user(request))["id"]
+        async with SessionLocal() as db:
+            rows = (await db.execute(select(ArcadeRound).where(
+                ArcadeRound.user_id == uid, ArcadeRound.state == "done")
+                .order_by(ArcadeRound.id.desc()).limit(20))).scalars().all()
+        return [{"id": x.id, "game": x.game, "bet": x.bet / 100, "payout": x.payout / 100,
+                 "mult": x.multiplier / 10_000, "at": x.created_at.isoformat() if x.created_at else ""}
+                for x in rows]
+
+    return router

@@ -18,6 +18,7 @@ from sqlalchemy import desc, func, or_, select
 
 from . import catalog as market, config, cryptobot, monobank, xrocket, runtime, shop, sync
 from .bot import make_router, start_scheduler
+from .arcade import make_arcade_router
 from .casino import make_casino_router, settle_round, MIN_BET, MAX_BET, money
 from .db import (CasinoBet, CasinoBalanceLog, LztRule, Order, Product, PromoCode, Review, SessionLocal, Setting, TopUp, User, get_float,
                  get_setting, init_db, set_setting, utcnow)
@@ -144,6 +145,9 @@ async def auth_user(request: Request) -> dict:
         return {"id": uid, "balance": round((row.balance_cents or 0) / 100, 2), "name": u.get("first_name") or ""}
 
 
+app.include_router(make_arcade_router(auth_user))
+
+
 async def _check_subscription(uid: int):
     if not bot or not config.CHANNEL_ID:
         return
@@ -162,54 +166,8 @@ async def me(request: Request):
 
 @app.post("/api/casino/play")
 async def miniapp_casino_play(request: Request):
-    """Play one server-resolved round from the Mini App using the shop balance."""
-    user = await auth_user(request)
-    data = await request.json()
-    game = str(data.get("game") or "")
-    if game not in {"dice", "coinflip", "mines", "crash"}:
-        raise HTTPException(400, "Неизвестная игра.")
-    try:
-        from decimal import Decimal, ROUND_HALF_UP
-        bet = int((Decimal(str(data.get("bet", "0"))) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-    except Exception:
-        raise HTTPException(400, "Укажите корректную ставку.")
-    if not MIN_BET <= bet <= MAX_BET:
-        raise HTTPException(400, "Ставка должна быть от 5 до 500 ₴.")
-    cfg_value = ""
-    try:
-        if game == "dice":
-            threshold = int(data.get("threshold", 47))
-            if not 2 <= threshold <= 98:
-                raise ValueError()
-            cfg_value = str(threshold)
-        elif game == "mines":
-            mines = int(data.get("mines", 5)); picks = int(data.get("picks", 1))
-            if not 1 <= mines <= 10 or not 1 <= picks <= 25 - mines:
-                raise ValueError()
-            cfg_value = f"{mines}:{picks}"
-        elif game == "crash":
-            from decimal import Decimal
-            target = Decimal(str(data.get("target", "2.00")))
-            if target < Decimal("1.10") or target > Decimal("20.00"):
-                raise ValueError()
-            cfg_value = str(target)
-    except Exception:
-        raise HTTPException(400, "Проверьте параметры игры.")
-    request_id = str(data.get("request_id") or "")
-    if not request_id or len(request_id) > 64:
-        raise HTTPException(400, "Некорректный идентификатор раунда.")
-    try:
-        result = await settle_round(user["id"], game, bet, cfg_value, secrets.token_hex(32),
-                                    str(user["id"]), request_id)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    if result.get("duplicate"):
-        raise HTTPException(409, "Этот раунд уже был обработан. Обновите баланс.")
-    return {"ok": True, "game": game, "bet_id": result["bet_id"], "win": result["win"],
-            "bet": result["bet"] if "bet" in result else bet, "payout": result["payout"],
-            "balance": result["balance"] / 100, "multiplier": result["multiplier"],
-            "details": result["details"], "seed": result["seed"],
-            "seed_hash": result["seed_hash"], "nonce": result["nonce"]}
+    """Отключено: казино больше не трогает платный баланс магазина. Игры — в /api/arcade/* на игровых фишках."""
+    raise HTTPException(410, "Казино работает на игровых фишках. Обновите Mini App.")
 
 
 @app.get("/api/casino/history")

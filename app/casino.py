@@ -95,6 +95,8 @@ def calculate(game: str, bet: int, config_value: str, seed: str, client_seed: st
 
 async def settle_round(user_id: int, game: str, bet: int, config_value: str,
                        seed: str, client_seed: str, callback_id: str):
+    # Ставки на платный баланс магазина отключены: игры идут на игровых фишках (app/arcade.py).
+    raise ValueError("Казино работает на игровых фишках в Mini App — откройте раздел «Казино».")
     if bet < MIN_BET or bet > MAX_BET:
         raise ValueError("Ставка должна быть от 5 до 500 ₴.")
     if not seed or len(seed) > 128 or len(client_seed) > 64:

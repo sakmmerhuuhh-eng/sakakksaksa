@@ -72,6 +72,10 @@ class User(Base):
     balance: Mapped[float] = mapped_column(Float, default=0)  # legacy display mirror; canonical value is balance_cents
     balance_cents: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Игровой кошелёк аркады: отдельные фишки, НЕ связаны с балансом магазина и не выводятся/не тратятся в магазине.
+    play_cents: Mapped[int] = mapped_column(BigInteger, default=0)
+    play_init: Mapped[bool] = mapped_column(Boolean, default=False)
+    play_bonus_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class LztRule(Base):
@@ -115,6 +119,26 @@ class TopUp(Base):
     pay_url: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | paid | expired
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class ArcadeRound(Base):
+    """Раунд аркады на игровые фишки (1 фишка = 100 «копеек» внутри)."""
+    __tablename__ = "arcade_rounds"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    game: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(10), default="active", index=True)  # active | done
+    bet: Mapped[int] = mapped_column(BigInteger)
+    payout: Mapped[int] = mapped_column(BigInteger, default=0)
+    multiplier: Mapped[int] = mapped_column(Integer, default=0)   # bps, 10000 = 1.00x
+    data: Mapped[str] = mapped_column(Text, default="{}")
+    seed: Mapped[str] = mapped_column(String(128))
+    seed_hash: Mapped[str] = mapped_column(String(64))
+    client_seed: Mapped[str] = mapped_column(String(64), default="")
+    nonce: Mapped[int] = mapped_column(BigInteger, default=0)
+    request_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class CasinoBet(Base):
