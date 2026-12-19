@@ -13,6 +13,17 @@ ARRAY_KEYS = {
     "email_provider", "not_email_provider", "country", "not_country", "dc_id", "not_dc_id",
 }
 
+# Ключи, в которых LZT кладёт код входа. Всё остальное (id, ttl, wait, errors)
+# покупателю не показываем.
+CODE_KEYS = {
+    "code", "login_code", "loginCode", "telegram_code", "telegramCode",
+    "auth_code", "authCode", "confirm_code", "confirmCode",
+}
+
+CODE_TTL_FALLBACK = 240
+CODE_MAX_ATTEMPTS = 3
+CODE_MAX_WAIT = 20
+
 
 class LztError(Exception):
     def __init__(self, message: str, status: int | None = None, ambiguous: bool = False,
@@ -43,9 +54,52 @@ def _errors_text(data: Any, raw: str) -> str:
         errs = data.get("errors") or data.get("error") or data.get("message")
         if isinstance(errs, list):
             return "; ".join(str(e) for e in errs)
+        if isinstance(errs, dict):
+            return "; ".join(f"{k}: {v}" for k, v in errs.items())
         if errs:
             return str(errs)
     return raw[:300]
+
+
+def _int_or(data: Any, keys: tuple[str, ...], default: int) -> int:
+    if not isinstance(data, dict):
+        return default
+    for k in keys:
+        v = data.get(k)
+        if v in (None, ""):
+            continue
+        try:
+            n = int(float(v))
+        except (TypeError, ValueError):
+            continue
+        if n >= 0:
+            return n
+    return default
+
+
+# ---------- разбор кода входа ----------
+def extract_codes(obj) -> list[str]:
+    """Собирает значения только из полей-кодов, не задевая служебные."""
+    out: list[str] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in CODE_KEYS and v not in (None, ""):
+                out.append(str(v))
+            else:
+                out += extract_codes(v)
+    elif isinstance(obj, list):
+        for x in obj:
+            out += extract_codes(x)
+    return out
+
+
+def pick_code(payload) -> str | None:
+    """Первый правдоподобный код: 3–8 символов, буквы/цифры."""
+    for c in extract_codes(payload):
+        c = c.strip()
+        if 3 <= len(c) <= 8 and c.isalnum():
+            return c
+    return None
 
 
 class LztClient:
@@ -161,7 +215,49 @@ class LztClient:
             raise LztError(_errors_text(data, raw), st)
         return data.get("item") or data
 
+    # ---------- код входа в Telegram ----------
+    async def telegram_login_code(self, item_id: int) -> dict:
+        """Запрашивает у LZT код входа в Telegram. -> {'code': str, 'ttl': int}
+
+        LZT отвечает 200 без кода и полем wait, пока сессия ещё готовится или
+        код не остыл. Такие ответы ждём и повторяем здесь, наружу летят только
+        финальные состояния.
+        """
+        last = "поставщик не вернул код входа"
+        for attempt in range(CODE_MAX_ATTEMPTS):
+            st, data, raw = await self._request("GET", f"/{int(item_id)}/telegram-login-code")
+
+            if st == 200:
+                code = pick_code(data)
+                if code:
+                    return {"code": code, "ttl": _int_or(data, ("ttl", "expires_in", "expires"),
+                                                         CODE_TTL_FALLBACK)}
+                last = _errors_text(data, raw) or last
+                if attempt < CODE_MAX_ATTEMPTS - 1:
+                    wait = _int_or(data, ("wait", "retry_after"), 3)
+                    await asyncio.sleep(min(wait or 3, CODE_MAX_WAIT))
+                continue
+
+            if st == 429:
+                last = "LZT: превышен лимит запросов кода"
+                if attempt < CODE_MAX_ATTEMPTS - 1:
+                    await asyncio.sleep(min(_int_or(data, ("wait", "retry_after"), 5), CODE_MAX_WAIT))
+                    continue
+                raise LztError(last, st)
+
+            if st == 404:
+                # лот без Telegram-сессии либо код недоступен у продавца
+                raise LztError("Аккаунт не отдаёт код входа — нужна ручная выдача", st)
+
+            if st >= 500:
+                raise LztError(_errors_text(data, raw) or f"HTTP {st}", st, ambiguous=True)
+
+            raise LztError(_errors_text(data, raw) or f"HTTP {st}", st)
+
+        raise LztError(last, 200)
+
     async def telegram_code(self, item_id: int) -> Any:
+        """Сырой ответ telegram-login-code. Оставлено для старых вызовов."""
         st, data, raw = await self._request("GET", f"/{int(item_id)}/telegram-login-code")
         if st not in (200, 404):
             raise LztError(_errors_text(data, raw), st)
