@@ -501,126 +501,73 @@ function slotsGame(root) {
   return {destroy() { dead = true; }, danger: () => false};
 }
 
-/* ---------- подарки (NFT, живут только в боте) ---------- */
-const GA = {
-  bear: '<circle cx="18" cy="18" r="9"/><circle cx="46" cy="18" r="9"/><circle cx="32" cy="35" r="21"/><ellipse cx="32" cy="42" rx="9" ry="7" fill="#fff" fill-opacity=".55" stroke="none"/><circle cx="25" cy="31" r="2.6" fill="#222" stroke="none"/><circle cx="39" cy="31" r="2.6" fill="#222" stroke="none"/><circle cx="32" cy="39" r="2.6" fill="#222" stroke="none"/>',
-  heart: '<path d="M32 57C6 38 5 19 19 13c7-2 11 1 13 7 2-6 6-9 13-7 14 6 13 25-13 44Z"/><path d="M18 22q3-5 8-4" fill="none" stroke-width="3"/>',
-  rose: '<path d="M32 30v28M32 46q-12-2-14-10 10 0 14 10Z"/><circle cx="32" cy="22" r="15"/><path d="M32 22q-7-1-7-7M32 22q8 0 8-7M32 22q-3 8-9 6" fill="none" stroke-width="2.5"/>',
-  box: '<rect x="11" y="28" width="42" height="28" rx="3"/><rect x="7" y="19" width="50" height="11" rx="3"/><rect x="28" y="19" width="8" height="37" fill="#fff" fill-opacity=".7"/><path d="M32 19C20 4 8 14 22 19ZM32 19C44 4 56 14 42 19Z"/>',
-  cake: '<rect x="8" y="40" width="48" height="16" rx="4"/><rect x="15" y="26" width="34" height="14" rx="4"/><path d="M15 31q5 6 9 0t9 0 8 0 8 0" fill="none" stroke-width="3"/><rect x="29.5" y="14" width="5" height="12" fill="#fff" fill-opacity=".8"/><path d="M32 6q-5 5 0 8 5-3 0-8Z" fill="#ffd24d"/>',
-  champ: '<rect x="27" y="6" width="10" height="20" rx="2"/><path d="M27 24h10l9 12v20H18V36Z"/><rect x="22" y="40" width="20" height="10" fill="#fff" fill-opacity=".75" stroke="none"/>',
-  rocket: '<path d="M32 4Q48 16 44 40H20Q16 16 32 4Z"/><circle cx="32" cy="24" r="6" fill="#173d69"/><path d="M20 36 8 52l14-4ZM44 36l12 16-14-4Z" fill="#ff7b50"/><path d="M26 44q6 16 12 0Z" fill="#ffd24d" stroke="none"/>',
-  cup: '<path d="M17 8h30v18Q47 40 32 42 17 40 17 26Z"/><path d="M17 12H8q0 14 11 16M47 12h9q0 14-11 16" fill="none" stroke-width="3.5"/><rect x="28" y="42" width="8" height="10"/><rect x="18" y="52" width="28" height="7" rx="2"/>',
-  ring: '<circle cx="32" cy="42" r="14" fill="none" stroke="var(--c)" stroke-width="7"/><path d="M32 6 43 16 32 28 21 16Z" fill="#fff" fill-opacity=".85"/>',
-  gem: '<path d="M16 8H48L60 24 32 58 4 24Z"/><path d="M16 8 32 58 4 24M48 8 32 58 60 24M4 24H60" fill="none" stroke-width="2.4"/>',
-  dragon: '<path d="M10 14 22 24Q32 20 42 24L54 14 50 32Q56 44 44 54H20Q8 44 14 32Z"/><circle cx="24" cy="34" r="3.4" fill="#fff" stroke="none"/><circle cx="40" cy="34" r="3.4" fill="#fff" stroke="none"/><circle cx="24" cy="34" r="1.5" fill="#222" stroke="none"/><circle cx="40" cy="34" r="1.5" fill="#222" stroke="none"/><path d="M27 46h10" fill="none" stroke-width="3"/>',
-  crown: '<path d="M7 50 11 17 23 31 32 10 41 31 53 17 57 50Z"/><rect x="7" y="50" width="50" height="8" rx="2"/><circle cx="32" cy="38" r="4" fill="#fff" stroke="none"/>'
-};
-const giftArt = k => `<svg class="gt-svg" viewBox="0 0 64 64" aria-hidden="true"><g fill="var(--c)" stroke="#fff" stroke-opacity=".8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">${GA[k] || GA.gem}</g></svg>`;
-// TGS renderer: при CORS/сети/невалидной анимации оставляет в карточке векторный fallback.
+/* ---------- Telegram Collectible Gifts: данные только из Telegram Bot API ---------- */
+const nftFallback = `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="nft-fb" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#effcff"/><stop offset=".48" stop-color="#70cbe7"/><stop offset="1" stop-color="#274c79"/></linearGradient></defs><path d="M50 7 83 27 83 69 50 92 17 69 17 27Z" fill="url(#nft-fb)" stroke="#e9fcff" stroke-width="3"/><path d="M17 27 50 47 83 27M50 47V92M32 17 50 29 68 17" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="2"/><circle cx="50" cy="48" r="9" fill="#fff" fill-opacity=".35"/></svg>`;
+const nftStickerUrl = id => `/api/arcade/telegram-gift-sticker?file_id=${encodeURIComponent(id || '')}`;
 async function renderTgsGift(url, container) {
-  if (!container) return false; const fallback = container.dataset.fallback || giftArt(container.dataset.gift || 'gem');
+  if (!container) return false;
+  const fallback = nftFallback;
   const showFallback = () => { container.innerHTML = fallback; container.classList.add('gift-vector-fallback'); };
   try {
     if (!url || !window.pako || !window.lottie) throw new Error('TGS runtime unavailable');
-    const response = await fetch(url, {mode:'cors',credentials:'omit',cache:'force-cache'}); if (!response.ok) throw new Error('TGS unavailable');
-    const compressed = new Uint8Array(await response.arrayBuffer());
-    let json; try { json = JSON.parse(new TextDecoder().decode(window.pako.ungzip(compressed))); } catch (_) { json = JSON.parse(new TextDecoder().decode(window.pako.inflate(compressed))); }
-    container.innerHTML = ''; window.lottie.loadAnimation({container,renderer:'svg',loop:true,autoplay:true,animationData:json}); container.classList.add('gift-tgs-ready'); return true;
+    const response = await fetch(url, { credentials: 'same-origin', cache: 'force-cache' });
+    if (!response.ok) throw new Error('TGS unavailable');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let json;
+    try { json = JSON.parse(new TextDecoder().decode(window.pako.ungzip(bytes))); }
+    catch (_) { json = JSON.parse(new TextDecoder().decode(window.pako.inflate(bytes))); }
+    container.innerHTML = '';
+    window.lottie.loadAnimation({ container, renderer: 'svg', loop: true, autoplay: true, animationData: json });
+    container.classList.add('gift-tgs-ready'); return true;
   } catch (_) { showFallback(); return false; }
 }
-window.renderTgsGift = renderTgsGift;
-const GM = () => Object.fromEntries(S.cfg.gifts.map(g => [g.key, g]));
-const gTile = (g, attrs = '', cls = '') => `<button type="button" class="gift-tile ${cls}" style="--c:${g.color}" ${attrs}><span class="gt-art ${Number(g.price)>=3000?'tier-legendary':Number(g.price)>=800?'tier-epic':Number(g.price)>=180?'tier-rare':'tier-common'}" data-gift="${esc(g.key)}" data-tgs="${esc(g.asset_tgs || '')}" data-fallback="${esc(giftArt(g.key))}">${giftArt(g.key)}</span><b>${esc(g.name)}</b><small>${fmt(g.price)} ${U}</small></button>`;
-function giftPanel(el, inv, done) {
-  const M = GM();
-  el.innerHTML = `<h4 class="gp-h">Мои подарки <span>${inv.length}</span></h4>` + (inv.length
-    ? `<div class="gift-grid">${inv.map(it => { const g = {...M[it.key], ...it}; return `<div class="gift-own" style="--c:${g.color}"><span class="gt-art">${giftArt(g.key)}</span><b>${esc(g.name)}</b><em>#${it.num}</em><button type="button" data-sell="${it.id}">Продать ${fmt(it.price * S.cfg.sell)} ${U}</button></div>`; }).join('')}</div>`
-    : `<div class="casino-empty">Пока пусто — купи подарок или выиграй его в апгрейдере.</div>`)
-    + `<h4 class="gp-h">Магазин подарков</h4><div class="gift-grid">${S.cfg.gifts.map(g => `<div class="gift-own" style="--c:${g.color}"><span class="gt-art">${giftArt(g.key)}</span><b>${esc(g.name)}</b><button type="button" data-buy="${g.key}">${fmt(g.price)} ${U}</button></div>`).join('')}</div>`;
-  el.querySelectorAll('.gt-art[data-tgs]').forEach(node => renderTgsGift(node.dataset.tgs, node));
-  el.onclick = async e => {
-    const b = e.target.closest('[data-sell],[data-buy]'); if (!b || b.disabled) return; b.disabled = true;
-    try {
-      const buy = !!b.dataset.buy, r = buy ? await post('gift/buy', {key: b.dataset.buy}) : await post('gift/sell', {id: +b.dataset.sell});
-      setBalance(r.balance); sfx.click(); hap('ok'); toast(buy ? 'Подарок куплен' : 'Подарок продан'); done(r.inv);
-    } catch (err) { toast(err.message); b.disabled = false; }
-  };
+function nftCard(g) {
+  const url = g.sticker_file_id ? nftStickerUrl(g.sticker_file_id) : '';
+  const colorHex = v => `#${Math.max(0, Number(v || 0)).toString(16).padStart(6, '0').slice(-6)}`;
+  const colors = g.backdrop_colors || {};
+  const artStyle = colors.center_color !== undefined ? `style="--gift-center:${colorHex(colors.center_color)};--gift-edge:${colorHex(colors.edge_color)};--gift-symbol:${colorHex(colors.symbol_color)};--gift-text:${colorHex(colors.text_color)}"` : '';
+  const rarity = g.model_rarity ? ` · ${esc(g.model_rarity)}` : '';
+  const model = g.model ? `<small>Модель · ${esc(g.model)}${rarity}</small>` : '';
+  const symbol = g.symbol ? `<small>Символ · ${esc(g.symbol)}</small>` : '';
+  const backdrop = g.backdrop ? `<small>Фон · ${esc(g.backdrop)}</small>` : '';
+  const number = g.number ? `#${Number(g.number).toLocaleString('ru-RU')}` : '';
+  const status = g.is_from_blockchain ? 'TON blockchain' : (g.can_be_transferred ? 'Можно передать' : 'В Telegram');
+  return `<article class="tg-nft-card"><div class="tg-nft-art" ${artStyle} data-nft-file="${esc(g.sticker_file_id || '')}" data-animated="${g.sticker_is_animated ? '1' : '0'}">${url && !g.sticker_is_animated ? `<img src="${url}" alt="${esc(g.base_name || g.name)}" loading="lazy">` : nftFallback}</div><div class="tg-nft-info"><div class="tg-nft-overline">TELEGRAM COLLECTIBLE</div><b>${esc(g.base_name || 'Telegram Gift')}</b><strong>${esc(g.name || 'Unique Gift')} ${number}</strong>${model}${symbol}${backdrop}<span class="tg-nft-status">${status}</span><a href="https://t.me/nft/${encodeURIComponent(g.name || '')}" target="_blank" rel="noopener">Открыть NFT в Telegram ↗</a></div></article>`;
+}
+async function loadTelegramNfts() {
+  return get('gifts');
 }
 function giftsGame(root) {
   let dead = false;
-  root.innerHTML = '<div class="gp-note">NFT-подарки хранятся в профиле бота. Их можно ставить в апгрейдере или продать обратно за 85% цены.</div><div id="gsBox"><div class="casino-empty">Загрузка…</div></div>';
-  const draw = inv => { if (!dead) giftPanel($('gsBox'), inv, draw); };
-  get('gifts').then(g => { setBalance(g.balance, false); draw(g.inv); }).catch(e => toast(e.message));
-  return {destroy() { dead = true; }, danger: () => false};
+  root.innerHTML = `<div class="tg-nft-intro"><div class="eyebrow">TELEGRAM · COLLECTIBLE GIFTS</div><h3>Твоя NFT-коллекция</h3><p>Загружаем уникальные подарки непосредственно из Telegram. Никаких нарисованных предметов, вымышленных номеров или стартовых сувениров.</p></div><div id="tgNftGrid"><div class="casino-empty">Синхронизация с Telegram…</div></div>`;
+  loadTelegramNfts().then(g => {
+    if (dead) return;
+    setBalance(g.balance, false);
+    const grid = $('tgNftGrid');
+    grid.innerHTML = g.inv.length ? `<div class="tg-nft-grid">${g.inv.map(nftCard).join('')}</div>` : `<div class="casino-empty tg-nft-empty">У Telegram-аккаунта пока нет доступных уникальных подарков. Обычные сувениры OWERPASS больше не создаются.</div>`;
+    grid.querySelectorAll('.tg-nft-art img').forEach(img => img.addEventListener('error', () => img.replaceWith(document.createRange().createContextualFragment(nftFallback)), { once: true }));
+    grid.querySelectorAll('.tg-nft-art[data-animated="1"]').forEach(node => {
+      const file = node.dataset.nftFile; if (!file) return;
+      renderTgsGift(nftStickerUrl(file), node);
+    });
+  }).catch(e => {
+    if (!dead) $('tgNftGrid').innerHTML = `<div class="casino-empty tg-nft-empty">${esc(e.message)}<small>Для синхронизации нужен BOT_TOKEN и доступ Telegram Gifts API на сервере.</small></div>`;
+  });
+  return { destroy() { dead = true; }, danger: () => false };
 }
 
-/* ---------- апгрейдер ---------- */
+/* ---------- NFT upgrader: только реальные Telegram NFT, без локальных подделок ---------- */
 function upgraderGame(root) {
-  let inv = [], target = null, gift = null, mode = 'bal', rollMode = 'under', targetFilter = 'all', busy = false, dead = false;
-  const C = 2 * Math.PI * 90, M = GM();
-  root.innerHTML = `<div class="up-wrap"><div class="up-roll-mode"><button type="button" data-roll="under" class="on">Roll Under · 0–X</button><button type="button" data-roll="over">Roll Over · Y–100</button></div><div class="up-wheel"><svg viewBox="0 0 220 220"><circle cx="110" cy="110" r="90" class="up-track"/><circle cx="110" cy="110" r="90" class="up-win" id="upArc" transform="rotate(-90 110 110)" stroke-dasharray="0 ${C}"/></svg><div class="up-ptr" id="upPtr"><i></i></div><div class="up-center"><b id="upPct">—</b><small id="upLbl">выбери цель</small></div></div>
-    <div class="up-pair"><div class="up-slot" id="upFrom"></div><div class="up-arrow">→</div><div class="up-slot" id="upTo"></div></div>
-    <div class="up-tabs"><button type="button" data-t="bal" class="on">Баланс</button><button type="button" data-t="inv">Мои подарки</button></div>
-    <div id="upStake"></div><div class="gp-h">Каталог целей</div><div class="up-filter"><button type="button" data-filter="all" class="on">Все</button><button type="button" data-filter="1.5">×1.5</button><button type="button" data-filter="2">×2</button><button type="button" data-filter="5">×5</button><button type="button" data-filter="10">×10+</button></div><div class="up-targets" id="upTargets"></div>
-    <button class="arc-go" id="upGo" type="button" disabled>Апгрейд</button><div class="arc-res" id="upRes"></div></div>`;
-  bindBet(root);
-  const stake = () => gift ? gift.price : (betValue() || 0);
-  const chanceOf = (s, t) => Math.min(.8, Math.max(.01, .95 * s / t));
-  function setArc(p) { $('upArc').setAttribute('stroke-dasharray', `${p / 100 * C} ${C}`); $('upArc').style.stroke = p > 50 ? '#39e99b' : p >= 20 ? '#ffbd4a' : '#ff456e'; }
-  function paint() {
+  let dead = false;
+  root.innerHTML = `<div class="tg-upgrade-head"><div class="eyebrow">NFT · TELEGRAM</div><h3>Коллекционные подарки</h3><p>Здесь отображаются реальные уникальные подарки из Telegram. Мы не списываем их из профиля и не создаём фальшивые NFT ради анимации.</p></div><div id="tgUpgradeInventory"><div class="casino-empty">Проверяем коллекцию…</div></div><div class="tg-upgrade-locked"><b>Официальный апгрейд Telegram</b><p>Апгрейд и передача подарка выполняются только через разрешённые Telegram-операции. Bot API разрешает такие действия для подключённого Business Account с соответствующими правами; обычный Mini App не может безопасно сжечь NFT пользователя и выдать другой. Поэтому фиктивная рулетка и подмена предметов отключены.</p></div>`;
+  loadTelegramNfts().then(g => {
     if (dead) return;
-    const sv = stake(), t = target ? M[target] : null, ok = !!t && sv > 0 && sv < t.price, p = ok ? chanceOf(sv, t.price) * 100 : 0;
-    setArc(p); $('upPct').textContent = ok ? p.toFixed(2) + '%' : '—';
-    $('upLbl').textContent = !t ? 'выбери цель' : ok ? (p >= 50 ? 'высокий шанс' : p >= 20 ? 'средний шанс' : 'риск') : 'цель дороже ставки';
-    $('upPct').style.color = p >= 50 ? '#7dffc4' : p >= 20 ? '#f8d477' : '#ff9aa9';
-    $('upFrom').innerHTML = gift ? gTile({...M[gift.key], price: gift.price}) : `<div class="up-bal"><span>${ico('coin-head')}</span><b>${fmt(sv)} ${U}</b><small>с баланса</small></div>`;
-    $('upTo').innerHTML = t ? gTile(t) : '<div class="up-bal"><span>?</span><small>цель</small></div>';
-    const visibleTargets = S.cfg.gifts.filter(g => { const ratio = sv > 0 ? g.price / sv : 0; if (targetFilter === 'all') return true; const f = Number(targetFilter); return f === 10 ? ratio >= 10 : ratio >= f && ratio < (f === 1.5 ? 2 : f === 2 ? 5 : 10); });
-    $('upTargets').innerHTML = visibleTargets.map(g => gTile(g, `data-target="${g.key}"`, (g.price <= sv ? 'dim ' : '') + (g.key === target ? 'sel' : ''))).join('') || '<div class="casino-empty">Нет целей в выбранном диапазоне.</div>';
-    root.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('on', b.dataset.filter === targetFilter));
-    $('upGo').disabled = !ok || busy;
-  }
-  function stakePanel() {
-    const box = $('upStake');
-    if (mode === 'bal') { box.innerHTML = betHTML(); }
-    else box.innerHTML = inv.length ? `<div class="up-targets">${inv.map(it => gTile({...M[it.key], price: it.price}, `data-gid="${it.id}"`, gift && gift.id === it.id ? 'sel' : '')).join('')}</div>` : '<div class="casino-empty">У тебя нет подарков. Купи в «Подарки» или в профиле.</div>';
-  }
-  root.addEventListener('input', paint);
-  root.addEventListener('click', e => {
-    const tab = e.target.closest('[data-t]'), tg2 = e.target.closest('[data-target]'), gi = e.target.closest('[data-gid]'), rm = e.target.closest('[data-roll]'), flt = e.target.closest('[data-filter]');
-    if (flt) { targetFilter = flt.dataset.filter; paint(); sfx.click(); }
-    if (rm) { rollMode = rm.dataset.roll; root.querySelectorAll('[data-roll]').forEach(b => b.classList.toggle('on', b === rm)); sfx.click(); }
-    if (tab) { mode = tab.dataset.t; if (mode === 'bal') gift = null; root.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b === tab)); stakePanel(); paint(); }
-    if (tg2) { target = tg2.dataset.target; sfx.click(); paint(); }
-    if (gi) { gift = inv.find(x => x.id === +gi.dataset.gid); sfx.click(); stakePanel(); paint(); }
-  });
-  async function go() {
-    if (busy) return; const body = {target, roll_mode: rollMode};
-    try { if (gift) body.gift_id = gift.id; else body.bet = getBet(); } catch (e) { return toast(e.message); }
-    busy = true; $('upGo').disabled = true; $('upRes').innerHTML = ''; hap('light');
-    let r; try { r = await post('upgrade', body); } catch (e) { busy = false; paint(); return toast(e.message); }
-    const rs = r.result, ptr = $('upPtr'); setArc(rs.chance);
-    ptr.style.transition = 'none'; ptr.style.transform = 'rotate(0deg)'; void ptr.offsetWidth;
-    const finalRotation = (reduced ? 0 : 1620) + rs.roll * 3.6;
-    if (!reduced && window.gsap) {
-      try {
-        if (window.CustomEase) gsap.registerPlugin(CustomEase);
-        const ease = window.CustomEase ? CustomEase.create('upgraderSlow', 'M0,0 C0.08,0.72 0.18,1 1,1') : 'power4.out';
-        await new Promise(resolve => gsap.to(ptr, {rotation: finalRotation, duration: 4.1, ease, onComplete: resolve}));
-      } catch (_) { ptr.style.transition = 'transform 4s cubic-bezier(.12,.7,.15,1)'; ptr.style.transform = `rotate(${finalRotation}deg)`; await sleep(4200); }
-    } else { ptr.style.transform = `rotate(${finalRotation}deg)`; await sleep(reduced ? 100 : 4200); }
-    if (dead) return;
-    setBalance(r.balance, r.win); inv = r.inv; gift = null; busy = false;
-    const t = M[rs.target];
-    $('upRes').innerHTML = `<div class="arc-result ${r.win ? 'win' : 'lose'}"><div class="up-got">${r.win ? `<span class="gt-art" style="--c:${t.color}">${giftArt(t.key)}</span>` : ico('explosion')}</div><b>${r.win ? `Апгрейд удался: ${esc(t.name)}` : 'Не повезло — ставка сгорела'}</b><small>Выпало ${rs.roll.toFixed(2)} · шанс ${rs.chance.toFixed(2)}% · ${rs.roll_mode === 'over' ? 'Roll Over' : 'Roll Under'}</small><div class="up-ver"><button type="button" data-verify="${r.seed}|${r.hash}">Проверить честность</button> <span class="vstat"></span></div></div>`;
-    r.win ? (sfx.win(5), hap('ok')) : (sfx.lose(), hap('bad'));
-    stakePanel(); paint();
-  }
-  $('upGo').onclick = go;
-  get('gifts').then(g => { inv = g.inv; setBalance(g.balance, false); }).catch(() => {});
-  stakePanel(); paint();
-  return {destroy() { dead = true; }, danger: () => busy};
+    setBalance(g.balance, false);
+    $('tgUpgradeInventory').innerHTML = g.inv.length ? `<div class="tg-nft-grid">${g.inv.map(nftCard).join('')}</div>` : '<div class="casino-empty">Уникальные Telegram-подарки не найдены.</div>';
+    $('tgUpgradeInventory').querySelectorAll('.tg-nft-art img').forEach(img => img.addEventListener('error', () => img.replaceWith(document.createRange().createContextualFragment(nftFallback)), { once: true }));
+    $('tgUpgradeInventory').querySelectorAll('.tg-nft-art[data-animated="1"]').forEach(node => { if (node.dataset.nftFile) renderTgsGift(nftStickerUrl(node.dataset.nftFile), node); });
+  }).catch(e => { if (!dead) $('tgUpgradeInventory').innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; });
+  return { destroy() { dead = true; }, danger: () => false };
 }
 
 /* ---------- ледяная рыбалка ---------- */
@@ -654,15 +601,18 @@ async function loadProfile() {
   if (!initData()) { box.innerHTML = '<div class="casino-empty">Откройте Mini App через Telegram-бота.</div>'; return; }
   try {
     if (!S.cfg) { const s = await get('state'); S.cfg = s.config; S.active = s.active; S.loaded = true; setBalance(s.balance, false); }
-    const p = await get('profile'), u = tg?.initDataUnsafe?.user || {}, ini = esc((p.name || '?').slice(0, 1).toUpperCase());
+    const p = await get('profile'); let nft = {inv: []};
+    try { nft = await get('gifts'); } catch (_) {}
+    const u = tg?.initDataUnsafe?.user || {}, ini = esc((p.name || '?').slice(0, 1).toUpperCase());
     const ava = u.photo_url ? `<img src="${esc(u.photo_url)}" alt="">` : `<span>${ini}</span>`;
     box.innerHTML = `<div class="pf-head"><div class="pf-ava">${ava}</div><div><h2>${esc(p.name || 'Игрок')}</h2><small>${p.username ? '@' + esc(p.username) + ' · ' : ''}ID ${p.id}</small></div></div>
       <div class="pf-bal"><small>БАЛАНС</small><b>${fmt(p.balance)} ${U}</b></div>
-      <div class="pf-stats"><div><b>${p.rounds}</b><small>раундов</small></div><div><b>${fmt(p.wagered)}</b><small>поставлено</small></div><div><b>${p.inv.length}</b><small>подарков</small></div></div>
-      <div class="pf-gifts" id="pfGifts"></div><button class="arc-go" type="button" data-arc="upgrade">${ico('upgrade','button-art')} В апгрейдер</button>`;
+      <div class="pf-stats"><div><b>${p.rounds}</b><small>раундов</small></div><div><b>${fmt(p.wagered)}</b><small>поставлено</small></div><div><b>${nft.inv.length}</b><small>Telegram NFT</small></div></div>
+      <div class="pf-gifts" id="pfGifts"></div><button class="arc-go" type="button" data-arc="gifts">${ico('gift','button-art')} Мои Telegram NFT</button>`;
     setBalance(p.balance, false);
-    const draw = inv => { giftPanel($('pfGifts'), inv, draw); box.querySelector('.pf-stats div:last-child b').textContent = inv.length; };
-    draw(p.inv);
+    $('pfGifts').innerHTML = nft.inv.length ? `<div class="tg-nft-grid">${nft.inv.slice(0,4).map(nftCard).join('')}</div>` : '<div class="casino-empty">Уникальные подарки Telegram не найдены.</div>';
+    $('pfGifts').querySelectorAll('.tg-nft-art img').forEach(img => img.addEventListener('error', () => img.replaceWith(document.createRange().createContextualFragment(nftFallback)), { once: true }));
+    $('pfGifts').querySelectorAll('.tg-nft-art[data-animated="1"]').forEach(node => { if (node.dataset.nftFile) renderTgsGift(nftStickerUrl(node.dataset.nftFile), node); });
   } catch (e) { box.innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; }
 }
 
@@ -674,8 +624,8 @@ const GAMES = {
   crash: {ico: ico('rocket'), name: 'Ракета', tag: 'до ×1000', desc: 'Ракета растёт — успей нажать «Забрать»', mod: (r, res) => crashGame(r, res, res ? (localStorage.getItem('arc_skin') || 'rocket') : 'rocket')},
   plane: {ico: ico('plane'), name: 'Aviamasters', tag: 'авиа-аркада', desc: 'Авианосцы, бонусные грузы, ракеты и полёт над океаном', mod: (r, res) => window.PremiumArcade ? window.PremiumArcade.aviGame(r) : crashGame(r, res, 'plane')},
   fish: {ico: ico('fish'), name: 'Ice Fishing', tag: 'рыба + авианалёт', desc: 'Ледяное колесо, случайные бусты и воздушная бонусная фаза', mod: (r, res) => window.PremiumArcade ? window.PremiumArcade.iceGame(r) : fishGame(r, res)},
-  upgrade: {ico: ico('upgrade'), name: 'Апгрейдер', tag: 'NFT', desc: 'Ваш предмет → колесо шанса → желаемый NFT', mod: upgraderGame},
-  gifts: {ico: ico('gift'), name: 'Подарки', tag: 'NFT', desc: 'Купить, продать и собрать коллекцию', mod: giftsGame},
+  upgrade: {ico: ico('upgrade'), name: 'NFT Upgrader', tag: 'TELEGRAM', desc: 'Проверка уникальных подарков и доступности официальных операций', mod: upgraderGame},
+  gifts: {ico: ico('gift'), name: 'Telegram NFT', tag: 'COLLECTIBLES', desc: 'Реальная коллекция уникальных подарков Telegram', mod: giftsGame},
   slots: {ico: ico('seven'), name: 'Слоты', tag: 'до ×120', desc: 'Барабаны и комбинации', mod: slotsGame}
 };
 function renderLobby() {
@@ -702,7 +652,7 @@ function tickLobby() {
 async function loadHistory() {
   const box = $('arcHistory'); if (!box || !initData()) return;
   try {
-    const rows = await get('history'), names = {dice: 'Dice', coin: 'Монетка', mines: 'Мины', crash: 'Ракета', slots: 'Слоты', fish: 'Рыбалка', upgrade: 'Апгрейдер'};
+    const rows = await get('history'), names = {dice: 'Dice', coin: 'Монетка', mines: 'Мины', crash: 'Ракета', slots: 'Слоты', fish: 'Рыбалка', aviamasters: 'Aviamasters', ice_fishing: 'Ice Fishing', upgrade: 'NFT Upgrader'};
     box.innerHTML = rows.length ? rows.map(x => { const net = x.payout - x.bet; return `<div class="casino-history-row"><div><b>${GAMES[x.game]?.ico || ''} ${names[x.game] || x.game}</b><small>ставка ${fmt(x.bet)} ${U}${x.mult ? ' · ×' + x.mult.toFixed(2) : ''}</small></div><div><b style="color:${net > 0 ? '#7dffc4' : net < 0 ? '#ff9aa9' : '#a9e6ff'}">${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))} ${U}</b></div></div>`; }).join('') : '<div class="casino-empty">История появится после первой игры.</div>';
   } catch (e) { box.innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; }
 }

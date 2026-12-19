@@ -19,9 +19,12 @@ from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
+import httpx
+from . import config
 from sqlalchemy import or_, select, update, func
 
-from .db import ArcadeRound, CasinoBet, SessionLocal, User, UserGift, utcnow
+from .db import ArcadeRound, CasinoBet, SessionLocal, User, utcnow
 
 RTP = 0.97                      # теоретический возврат Dice / Mines / Coin / Crash
 MIN_BET = 10_00                  # 10 ₴
@@ -35,16 +38,6 @@ SLOT_TWO_CHERRY, SLOT_ONE_CHERRY = 20_000, 4_000
 
 # Рыбалка: (вес из 1000, множитель). Σ вес·x = 970 → RTP 97 %
 FISH = [(663, 0), (200, 1.5), (20, 2), (70, 3), (30, 5), (12, 10), (4, 25), (1, 50)]
-GIFT_SELL = 0.85                 # выкуп подарка обратно на баланс
-UP_MIN, UP_MAX = 0.01, 0.80      # границы шанса апгрейда (демонстрационная спецификация)
-# key, название, эмодзи, цена ₴, цвет
-GIFTS = [("bear", "Мишка", "🧸", 40, "#c98b5a"), ("heart", "Сердце", "💝", 60, "#ff5d8f"),
-         ("rose", "Роза", "🌹", 90, "#e5375a"), ("box", "Подарок", "🎁", 120, "#4aa3ff"),
-         ("cake", "Торт", "🎂", 180, "#ffb86b"), ("champ", "Шампанское", "🍾", 300, "#f8d477"),
-         ("rocket", "Ракета", "🚀", 450, "#6aa8ff"), ("cup", "Кубок", "🏆", 800, "#ffc53d"),
-         ("ring", "Кольцо", "💍", 1500, "#b58cff"), ("gem", "Алмаз", "💎", 3000, "#4ff0d8"),
-         ("dragon", "Дракон", "🐉", 6000, "#4be3a0"), ("crown", "Корона", "👑", 12000, "#ffd24d")]
-GIFT_MAP = {g[0]: g for g in GIFTS}
 
 
 # ---------------------------------------------------------------- честность
@@ -215,8 +208,7 @@ def _config() -> dict:
     return {"min": MIN_BET / 100, "max": MAX_BET / 100, "rtp": RTP, "growth": GROWTH, "coin_max": COIN_MAX,
             "slots": [{"s": s, "x": x} for s, _, x in SLOTS], "slots_two": SLOT_TWO_CHERRY / 10_000,
             "slots_one": SLOT_ONE_CHERRY / 10_000,
-            "fish": [{"w": w, "x": x} for w, x in FISH], "sell": GIFT_SELL,
-            "gifts": [{"key": k, "name": n, "emoji": e, "price": p, "color": c} for k, n, e, p, c in GIFTS]}
+            "fish": [{"w": w, "x": x} for w, x in FISH]}
 
 
 # ---------------------------------------------------------------- роутер
@@ -456,107 +448,142 @@ def make_arcade_router(auth_user) -> APIRouter:
             return 0, {"fish": 0, "x": 0}
         return await _instant(uid, "fish", bet, rid, compute)
 
-    # ------------------------------------------------ подарки
-    async def _inv(db, uid: int):
-        rows = (await db.execute(select(UserGift).where(UserGift.user_id == uid, UserGift.state == "owned")
-                                 .order_by(UserGift.id.desc()))).scalars().all()
-        return [{"id": g.id, "key": g.gift_key, "price": g.price / 100, "num": g.num} for g in rows]
-
-    async def _give(db, uid: int, key: str):
-        g = GIFT_MAP[key]
-        row = UserGift(user_id=uid, gift_key=key, price=g[3] * 100, num=secrets.randbelow(90_000) + 1000,
-                       created_at=utcnow())
-        db.add(row)
-        await db.flush()
-        return row
-
-    @router.get("/gifts")
-    async def gifts(request: Request):
-        uid = (await auth_user(request))["id"]
-        async with SessionLocal() as db:
-            async with db.begin():
-                # Три стартовых предмета выдаются ровно один раз на аккаунт.
-                has_history = await db.scalar(select(UserGift.id).where(UserGift.user_id == uid).limit(1))
-                if not has_history:
-                    for starter in ("bear", "heart", "rose"):
-                        await _give(db, uid, starter)
-                return {"inv": await _inv(db, uid), "balance": await _bal(db, uid) / 100}
-
-    @router.post("/gift/buy")
-    async def gift_buy(request: Request):
-        uid = (await auth_user(request))["id"]
-        key = str((await request.json()).get("key"))
-        if key not in GIFT_MAP:
-            raise HTTPException(400, "Такого подарка нет.")
-        async with SessionLocal() as db:
-            async with db.begin():
-                await _prep(db, uid)
-                await _debit(db, uid, GIFT_MAP[key][3] * 100)
-                await _give(db, uid, key)
-                return {"inv": await _inv(db, uid), "balance": await _bal(db, uid) / 100}
-
-    @router.post("/gift/sell")
-    async def gift_sell(request: Request):
-        uid = (await auth_user(request))["id"]
-        try:
-            gid = int((await request.json()).get("id"))
-        except (TypeError, ValueError):
-            raise HTTPException(400, "Некорректный подарок.")
-        async with SessionLocal() as db:
-            async with db.begin():
-                await _prep(db, uid)
-                res = await db.execute(update(UserGift).where(
-                    UserGift.id == gid, UserGift.user_id == uid, UserGift.state == "owned").values(state="sold"))
-                if res.rowcount != 1:
-                    raise HTTPException(400, "Подарок не найден.")
-                price = await db.scalar(select(UserGift.price).where(UserGift.id == gid))
-                await _credit(db, uid, int(price * GIFT_SELL))
-                return {"inv": await _inv(db, uid), "balance": await _bal(db, uid) / 100}
-
-    @router.post("/upgrade")
-    async def upgrade(request: Request):
-        """Апгрейдер: ставка — сумма с баланса или свой подарок; цель — подарок дороже ставки."""
+    @router.post("/avi")
+    async def aviamasters(request: Request):
+        """Серверный исход Aviamasters. Клиент отвечает только за визуальную физику."""
         uid = (await auth_user(request))["id"]
         data = await request.json()
-        rid, target = _rid(data), str(data.get("target"))
-        if target not in GIFT_MAP:
-            raise HTTPException(400, "Выберите подарок-цель.")
-        tprice = GIFT_MAP[target][3] * 100
+        bet, rid = _cents(data.get("bet")), _rid(data)
+
+        def compute(r):
+            roll = fi(r.seed, r.client_seed, r.nonce, "avi:landing") % 10_000
+            landed = roll < 4_850  # 48.5% × 2.00 = 97% RTP
+            events = []
+            for i in range(7):
+                z = fi(r.seed, r.client_seed, r.nonce, f"avi:event:{i}")
+                kind = "rocket" if z % 100 < (18 if i != 6 or not landed else 4) else ("multi" if (z // 101) % 2 else "add")
+                val = ([2, 3, 4, 5][(z // 313) % 4] if kind == "multi" else [1, 2, 5, 10][(z // 719) % 4] if kind == "add" else 0)
+                events.append({"at": round(.12 + i * .105, 3), "kind": kind, "value": val})
+            # Исход и выплата фиксируются до начала анимации и не зависят от FPS/клиента.
+            return (20_000 if landed else 0), {"landed": landed, "events": events, "flight_mult": 2.0 if landed else 0.0}
+        return await _instant(uid, "aviamasters", bet, rid, compute)
+
+    @router.post("/ice")
+    async def ice_fishing(request: Request):
+        """Результат Ice Fishing рассчитывается на сервере по таблице с RTP 97%."""
+        uid = (await auth_user(request))["id"]
+        data = await request.json()
+        bet, rid = _cents(data.get("bet")), _rid(data)
+
+        def compute(r):
+            n = fi(r.seed, r.client_seed, r.nonce, "ice:fish") % 1000
+            idx, x = 0, 0.0
+            for idx, (weight, multiplier) in enumerate(FISH):
+                if n < weight:
+                    x = multiplier
+                    break
+                n -= weight
+            sector_roll = fi(r.seed, r.client_seed, r.nonce, "ice:sector")
+            if idx <= 1:
+                sector = sector_roll % 40
+            elif idx <= 4:
+                sector = 40 + sector_roll % 7
+            elif idx <= 6:
+                sector = 47 + sector_roll % 4
+            else:
+                sector = 51 + sector_roll % 2
+            events = []
+            count = 3 + fi(r.seed, r.client_seed, r.nonce, "ice:flight-count") % 3
+            for i in range(count):
+                z = fi(r.seed, r.client_seed, r.nonce, f"ice:air:{i}")
+                hit = z % 100 < 24
+                events.append({"at": round(.45 + i * .82, 3), "kind": "hit" if hit else "bonus",
+                               "value": [2, 3, 5, 10][(z // 101) % 4],
+                               "add": [1, 2, 5, 10][(z // 307) % 4]})
+            return int(x * 10_000), {"fish": idx, "x": x, "sector": int(sector), "events": events}
+        return await _instant(uid, "ice_fishing", bet, rid, compute)
+
+    async def _telegram_api(method: str, payload: dict | None = None):
+        if not config.TOKEN:
+            raise HTTPException(503, "Telegram Bot API не настроен: отсутствует BOT_TOKEN.")
+        try:
+            async with httpx.AsyncClient(timeout=12.0) as client:
+                response = await client.post(f"https://api.telegram.org/bot{config.TOKEN}/{method}", json=payload or {})
+                response.raise_for_status()
+                body = response.json()
+            if not body.get("ok"):
+                raise HTTPException(502, f"Telegram Bot API: {body.get('description', 'ошибка запроса')} ")
+            return body.get("result")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(502, "Не удалось получить данные Telegram Gifts API.") from exc
+
+    @router.get("/gifts")
+    async def telegram_gifts(request: Request):
+        """Только реальные уникальные подарки, принадлежащие Telegram-профилю пользователя."""
+        uid = int((await auth_user(request))["id"])
+        owned = []
+        offset = ""
+        # Telegram returns up to 100 items per page; follow next_offset for a full collection.
+        for _ in range(20):
+            result = await _telegram_api("getUserGifts", {"user_id": uid, "limit": 100,
+                                                            "offset": offset, "exclude_unique": False})
+            if not isinstance(result, dict):
+                break
+            owned.extend(result.get("gifts", []))
+            offset = str(result.get("next_offset") or "")
+            if not offset:
+                break
+        items = []
+        for item in owned:
+            gift = item.get("gift", {})
+            if item.get("type") != "unique" and not gift.get("name"):
+                continue
+            model = gift.get("model") or {}
+            symbol = gift.get("symbol") or {}
+            backdrop = gift.get("backdrop") or {}
+            sticker = model.get("sticker") or gift.get("sticker") or {}
+            items.append({
+                "id": item.get("owned_gift_id") or f"{gift.get('name','gift')}:{gift.get('number',0)}",
+                "name": gift.get("name") or gift.get("base_name") or "Telegram Gift",
+                "base_name": gift.get("base_name") or "Telegram Gift",
+                "number": gift.get("number"), "model": model.get("name"),
+                "model_rarity": model.get("rarity"), "model_rarity_per_mille": model.get("rarity_per_mille"),
+                "symbol": symbol.get("name"), "backdrop": backdrop.get("name"),
+                "backdrop_colors": backdrop.get("colors") or {},
+                "sticker_file_id": sticker.get("file_id"),
+                "sticker_is_animated": bool(sticker.get("is_animated")),
+                "sticker_is_video": bool(sticker.get("is_video")),
+                "is_from_blockchain": bool(gift.get("is_from_blockchain")),
+                "can_be_transferred": bool(item.get("can_be_transferred")),
+                "next_transfer_date": item.get("next_transfer_date"),
+                "send_date": item.get("send_date"),
+            })
+        return {"inv": items, "count": len(items), "balance": (await _get_balance_for_gifts(uid)), "source": "telegram_bot_api"}
+
+    async def _get_balance_for_gifts(uid: int) -> float:
         async with SessionLocal() as db:
-            async with db.begin():
-                await _prep(db, uid)
-                dup = (await db.execute(select(ArcadeRound).where(ArcadeRound.request_id == rid))).scalar_one_or_none()
-                if dup:
-                    if dup.user_id != uid:
-                        raise HTTPException(400, "Некорректный идентификатор раунда.")
-                    return _view(dup, await _bal(db, uid))
-                await _guard(db, uid)
-                gid = data.get("gift_id")
-                if gid:
-                    res = await db.execute(update(UserGift).where(
-                        UserGift.id == int(gid), UserGift.user_id == uid, UserGift.state == "owned").values(state="burned"))
-                    if res.rowcount != 1:
-                        raise HTTPException(400, "Подарок не найден.")
-                    stake = int(await db.scalar(select(UserGift.price).where(UserGift.id == int(gid))))
-                else:
-                    stake = _cents(data.get("bet"))
-                    await _debit(db, uid, stake)
-                if stake >= tprice:
-                    raise HTTPException(400, "Цель должна быть дороже ставки.")
-                chance = min(UP_MAX, max(UP_MIN, 0.95 * stake / tprice))
-                roll_mode = "over" if data.get("roll_mode") == "over" else "under"
-                r = await _create(db, uid, "upgrade", stake, {"roll_mode": roll_mode}, rid)
-                roll = fu(r.seed, r.client_seed, r.nonce, "upgrade") * 100
-                win = roll < chance * 100 if roll_mode == "under" else roll >= (100 - chance * 100)
-                if win:
-                    await _give(db, uid, target)
-                mult = int(tprice * 10_000 / stake) if win else 0
-                await _finish(db, r, 0, mult, {"roll": round(roll, 2), "chance": round(chance * 100, 2), "win": win,
-                                               "target": target, "gift": bool(gid), "roll_mode": roll_mode})
-                out = _view(r, await _bal(db, uid))
-                out["win"] = win
-                out["inv"] = await _inv(db, uid)
-                return out
+            return await _bal(db, uid) / 100
+
+    @router.get("/telegram-gift-sticker")
+    async def telegram_gift_sticker(request: Request, file_id: str):
+        await auth_user(request)
+        info = await _telegram_api("getFile", {"file_id": file_id})
+        file_path = info.get("file_path") if isinstance(info, dict) else None
+        if not file_path:
+            raise HTTPException(404, "Стикер подарка не найден.")
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                response = await client.get(f"https://api.telegram.org/file/bot{config.TOKEN}/{file_path}")
+                response.raise_for_status()
+            suffix = file_path.rsplit(".", 1)[-1].lower() if "." in file_path else ""
+            media = {"webp": "image/webp", "png": "image/png", "tgs": "application/x-tgsticker", "json": "application/json"}.get(suffix, "application/octet-stream")
+            return Response(response.content, media_type=media, headers={"Cache-Control": "private, max-age=3600"})
+        except Exception as exc:
+            raise HTTPException(502, "Не удалось загрузить изображение Telegram-подарка.") from exc
+
+    # Локальные псевдо-подарки и их покупка/продажа удалены.
 
     @router.get("/profile")
     async def profile(request: Request):
@@ -567,7 +594,7 @@ def make_arcade_router(auth_user) -> APIRouter:
             st = (await db.execute(select(func.count(CasinoBet.id), func.coalesce(func.sum(CasinoBet.bet), 0),
                                           func.coalesce(func.sum(CasinoBet.payout), 0))
                                    .where(CasinoBet.user_id == uid))).one()
-            inv = await _inv(db, uid)
+            inv = []  # Старые локальные сувениры не выдаются как Telegram NFT.
         return {"id": uid, "name": u.first_name or user["name"], "username": u.username or "",
                 "balance": (u.balance_cents or 0) / 100, "rounds": int(st[0]), "wagered": int(st[1]) / 100,
                 "won": int(st[2]) / 100, "since": u.created_at.isoformat() if u.created_at else "", "inv": inv}
