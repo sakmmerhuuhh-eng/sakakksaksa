@@ -30,7 +30,10 @@ async function api(url, opts = {}) {
   if (!r.ok) {
     const detail = typeof d.detail === 'string' ? d.detail :
       Array.isArray(d.detail) ? d.detail.map(x => x.msg).join('; ') : '';
-    throw Error(detail || `Ошибка ${r.status}`);
+    const err = Error(detail || `Ошибка ${r.status}`);
+    err.status = r.status;
+    err.retryAfter = Number(r.headers.get('Retry-After')) || 0;
+    throw err;
   }
   return d;
 }
@@ -216,21 +219,67 @@ async function startBuy(id) {
   };
 }
 
-function showOrder(o) {
-  if (o.status !== 'delivered') {
-    return openModal(`<h3>Заказ #${o.id} обрабатывается</h3><p>Мы проверяем покупку. Как только всё будет готово, данные придут сюда в бота и появятся в «Мои заказы».</p>`);
-  }
-  openModal(`<h3>Готово! Заказ #${o.id}</h3><p>${esc(o.name)}</p>
-    <div class="secret-box" id="secretBox">${esc(o.delivery)}</div>
-    <div class="row-btns"><button class="buy-btn ghost" id="copyBtn" type="button">Скопировать</button>
-    ${(o.category || 'telegram') === 'telegram' ? '<button class="buy-btn" id="codeBtn" type="button">Проблема со входом</button>' : ''}</div>
-    <p>Данные сохранены в разделе «Мои заказы».</p>`);
-  $('copyBtn').onclick = () => { navigator.clipboard?.writeText(o.delivery).then(() => toast('Скопировано')).catch(() => toast('Выделите и скопируйте вручную')); };
-  if ($('codeBtn')) $('codeBtn').onclick = () => requestLoginHelp(o.id);
+/* ---------- выдача кода входа ---------- */
+function startCooldown(btn, label, seconds) {
+  if (!btn) return;
+  let left = Math.max(1, Math.ceil(Number(seconds) || 0));
+  btn.disabled = true;
+  btn.textContent = `Повтор через ${left} с`;
+  const tick = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearInterval(tick);
+      btn.disabled = false;
+      btn.textContent = label || 'Получить код';
+      delete btn.dataset.busy;
+      return;
+    }
+    btn.textContent = `Повтор через ${left} с`;
+  }, 1000);
 }
 
-async function requestLoginHelp(orderId) {
-  const btn = $('codeBtn');
+function showCode(box, code, ttl) {
+  if (!box) return;
+  box.hidden = false;
+  box.innerHTML = '';
+  const value = document.createElement('b');
+  value.textContent = code;
+  const copy = document.createElement('button');
+  copy.type = 'button'; copy.className = 'buy-btn ghost'; copy.textContent = 'Копировать';
+  copy.onclick = () => navigator.clipboard?.writeText(code)
+    .then(() => toast('Скопировано')).catch(() => toast('Скопируйте вручную'));
+  const timer = document.createElement('small');
+  box.append(value, copy, timer);
+  let left = Math.max(1, Number(ttl) || 120);
+  timer.textContent = ` · ${left} с`;
+  const tick = setInterval(() => {
+    left -= 1;
+    if (left <= 0) { clearInterval(tick); timer.textContent = ' · истёк'; return; }
+    timer.textContent = ` · ${left} с`;
+  }, 1000);
+}
+
+async function requestCode(orderId, btn, box) {
+  if (!initData()) return toast('Откройте магазин через Telegram-бота.');
+  if (btn.dataset.busy) return;
+  btn.dataset.busy = '1';
+  const label = btn.textContent;
+  btn.disabled = true;
+  try {
+    const d = await api(`/api/orders/${orderId}/code`, {method: 'POST'});
+    showCode(box, d.code, d.ttl);
+    tg?.HapticFeedback?.notificationOccurred?.('success');
+    startCooldown(btn, label, 60);
+  } catch (e) {
+    toast(e.message);
+    if (e.status === 429) startCooldown(btn, label, e.retryAfter || 60);
+    else { btn.disabled = false; delete btn.dataset.busy; }
+  }
+}
+
+async function requestLoginHelp(orderId, btn) {
+  if (!initData()) return toast('Откройте магазин через Telegram-бота.');
+  const label = btn?.textContent || 'Проблема со входом';
   if (btn) { btn.disabled = true; btn.textContent = 'Отправляем…'; }
   try {
     const d = await api(`/api/orders/${orderId}/login-help`, {method: 'POST'});
@@ -238,8 +287,25 @@ async function requestLoginHelp(orderId) {
     if (btn) btn.textContent = 'Обращение отправлено';
   } catch (e) {
     toast(e.message);
-    if (btn) { btn.disabled = false; btn.textContent = 'Проблема со входом'; }
+    if (btn) { btn.disabled = false; btn.textContent = label; }
   }
+}
+
+function showOrder(o) {
+  if (o.status !== 'delivered') {
+    return openModal(`<h3>Заказ #${o.id} обрабатывается</h3><p>Мы проверяем покупку. Как только всё будет готово, данные придут сюда в бота и появятся в «Мои заказы».</p>`);
+  }
+  const canCode = (o.category || 'telegram') === 'telegram';
+  openModal(`<h3>Готово! Заказ #${o.id}</h3><p>${esc(o.name)}</p>
+    <div class="secret-box" id="secretBox">${esc(o.delivery)}</div>
+    <div class="row-btns"><button class="buy-btn ghost" id="copyBtn" type="button">Скопировать данные</button>
+    ${canCode ? '<button class="buy-btn" id="codeBtn" type="button">Получить код</button>' : ''}</div>
+    ${canCode ? '<div class="secret-box order-code" id="codeBox" hidden></div>' : ''}
+    ${canCode ? '<button class="order-help-link" id="helpBtn" type="button">Не получается войти — написать в поддержку</button>' : ''}
+    <p>Данные сохранены в разделе «Мои заказы».</p>`);
+  $('copyBtn').onclick = () => { navigator.clipboard?.writeText(o.delivery).then(() => toast('Скопировано')).catch(() => toast('Выделите и скопируйте вручную')); };
+  if ($('codeBtn')) $('codeBtn').onclick = () => requestCode(o.id, $('codeBtn'), $('codeBox'));
+  if ($('helpBtn')) $('helpBtn').onclick = () => requestLoginHelp(o.id, $('helpBtn'));
 }
 
 /* ---------- мои заказы ---------- */
@@ -248,13 +314,25 @@ let orders = [];
 async function loadOrders() {
   try {
     orders = await api('/api/orders');
-    $('orders').innerHTML = orders.length ? orders.map(o => `<div class="order"><div><b>#${o.id} · ${esc(o.name)}</b><small>${money(o.price)}</small></div>
-      <div style="text-align:right"><span class="st ${esc(o.status)}">${STATUS[o.status] || esc(o.status)}</span>
-      ${o.status === 'delivered' ? `<div><button class="buy-btn ghost" style="margin-top:8px;padding:8px 12px" type="button" data-show="${o.id}">Данные</button></div>` : ''}</div></div>`).join('')
+    $('orders').innerHTML = orders.length ? orders.map(o => `<div class="order" id="order-${o.id}"><div><b>#${o.id} · ${esc(o.name)}</b><small>${money(o.price)}</small></div>
+      <div class="order-right"><span class="st ${esc(o.status)}">${STATUS[o.status] || esc(o.status)}</span>
+      ${o.status === 'delivered' ? `<div class="order-btns"><button class="buy-btn ghost" type="button" data-show="${o.id}">Данные</button>
+        ${o.can_code ? `<button class="buy-btn" type="button" data-code="${o.id}">Код</button>` : ''}</div>` : ''}</div>
+      ${o.can_code ? `<div class="secret-box order-code" id="code-${o.id}" hidden></div>` : ''}</div>`).join('')
       : '<div class="state-card">Покупок пока нет.</div>';
+    orders.forEach(o => {
+      if (!o.can_code || !(o.code_retry_in > 0)) return;
+      const btn = document.querySelector(`[data-code="${o.id}"]`);
+      if (btn) startCooldown(btn, 'Код', o.code_retry_in);
+    });
   } catch (e) { /* не критично */ }
 }
 $('orders').addEventListener('click', e => {
+  const codeBtn = e.target.closest('[data-code]');
+  if (codeBtn) {
+    const id = Number(codeBtn.dataset.code);
+    return requestCode(id, codeBtn, $(`code-${id}`));
+  }
   const b = e.target.closest('[data-show]'); if (!b) return;
   const o = orders.find(x => x.id === Number(b.dataset.show)); if (o) showOrder({...o, status: 'delivered'});
 });
