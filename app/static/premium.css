@@ -1,0 +1,70 @@
+/* OWERPASS / ATELIER — premium graphite, sapphire and champagne finish */
+:root{
+  --bg:#080b12;--panel:#111722;--panel2:#171f2d;--line:rgba(190,207,232,.13);
+  --muted:#8996a9;--text:#f4f6fb;--cyan:#9fc9ff;--blue:#477fe0;
+  --gold:#d9bd83;--gold-soft:#f2dfb5;--safe-bottom:env(safe-area-inset-bottom,0px)
+}
+html,body{background-color:#080b12}
+body{background:radial-gradient(ellipse at 82% -8%,rgba(60,100,158,.22),transparent 38%),radial-gradient(ellipse at 4% 35%,rgba(44,68,106,.13),transparent 34%),#080b12}
+.shell{width:min(100%,1020px);padding-left:clamp(15px,3vw,28px);padding-right:clamp(15px,3vw,28px)}
+.topbar{border-bottom-color:rgba(210,224,245,.1);padding:10px 0 18px}
+.brand img{border-radius:15px;box-shadow:0 9px 28px rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.13)}
+.brand b{letter-spacing:2.4px}.brand span{color:#8290a4}
+.balance-chip,.icon-button{border-color:rgba(190,207,232,.15);background:linear-gradient(145deg,#192333,#101722);box-shadow:inset 0 1px rgba(255,255,255,.06),0 8px 22px #0003}
+.balance-chip i{background:linear-gradient(145deg,#f0d8a2,#b18a4d);box-shadow:0 3px 12px #d9bd8340;color:#211a10}
+.hero{position:relative;isolation:isolate;overflow:hidden;margin:22px 0 28px;padding:clamp(30px,6vw,60px) clamp(20px,5vw,48px);border:1px solid rgba(181,203,237,.13);border-radius:28px;background:radial-gradient(ellipse at 80% 30%,rgba(70,112,178,.2),transparent 40%),linear-gradient(140deg,rgba(25,35,51,.97),rgba(12,17,26,.96));box-shadow:0 26px 70px #0005,inset 0 1px rgba(255,255,255,.06)}
+.hero:before{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(115deg,transparent 15%,rgba(255,255,255,.035) 48%,transparent 72%);transform:translateX(-100%);animation:premium-sheen 9s ease-in-out infinite}
+.hero h1{max-width:650px;font-size:clamp(42px,7vw,72px);letter-spacing:-3.5px;line-height:.99;margin:20px 0 16px;text-wrap:balance}
+.hero h1 em{background:linear-gradient(100deg,#f1dfb7,#b9d4ff 75%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{max-width:460px;color:#aab5c5}.hero-art{width:min(43%,390px);right:0;top:50%;transform:translateY(-50%);opacity:.82;filter:drop-shadow(0 28px 34px #0008);pointer-events:none}.hero-art img{animation:crystal-drift 7s ease-in-out infinite;transform:rotate(-8deg)}
+.hero-stats{gap:34px}.hero-stats b{font-size:15px}.hero-stats small{color:#8290a4}
+.eyebrow{color:var(--gold);letter-spacing:2.1px}
+.section-heading h2,.review h2{font-size:clamp(23px,3vw,29px);letter-spacing:-.8px}
+.catalog{gap:15px}.item{padding:19px;border-radius:20px;border-color:rgba(181,203,237,.13)!important;background:linear-gradient(145deg,rgba(25,35,50,.98),rgba(14,20,30,.98))!important;box-shadow:0 12px 30px #0003,inset 0 1px rgba(255,255,255,.045)!important;transform:translateZ(0);transition:transform .35s cubic-bezier(.2,.75,.2,1),border-color .35s,box-shadow .35s}
+.item:before{display:block;height:1px;background:linear-gradient(90deg,transparent,#d9bd83aa,#9fc9ff66,transparent);opacity:.8}
+.item:hover{transform:translateY(-5px);border-color:rgba(217,189,131,.38)!important;box-shadow:0 22px 48px #0006,inset 0 1px rgba(255,255,255,.07)!important}
+.item h3{letter-spacing:-.3px}.item p{color:#98a5b7!important}.item-bottom{border-color:rgba(190,207,232,.1)!important}.price{color:#f2dfb5!important;font-size:23px}
+.tag{color:#e1c994;background:rgba(217,189,131,.09);border-color:rgba(217,189,131,.2)}
+.search-wrap,.select-wrap{background:linear-gradient(145deg,#151e2b,#101722);border-color:rgba(190,207,232,.13);border-radius:15px;box-shadow:inset 0 1px rgba(255,255,255,.035)}
+.search-wrap:focus-within,.select-wrap:focus-within{border-color:#9fc9ff88;box-shadow:0 0 0 3px #477fe01c}
+.primary,.buy-btn{background:linear-gradient(115deg,#e6d0a1,#b18a4d)!important;color:#211a10!important;box-shadow:0 9px 24px rgba(177,138,77,.2),inset 0 1px rgba(255,255,255,.4);transition:transform .25s,filter .25s,box-shadow .25s}
+.primary:hover,.buy-btn:hover{filter:brightness(1.08);box-shadow:0 13px 30px rgba(177,138,77,.27),inset 0 1px rgba(255,255,255,.4)}
+.section-card,.order{background:linear-gradient(145deg,#151e2b,#101722)!important;border-color:rgba(190,207,232,.13)!important;border-radius:20px;box-shadow:0 15px 38px #0003!important}
+.bottom-nav,#bottomNav.bottom-nav{background:rgba(15,22,33,.88)!important;border:1px solid rgba(190,207,232,.16)!important;box-shadow:0 18px 48px #0009,inset 0 1px rgba(255,255,255,.07)!important;backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);border-radius:22px!important}
+#bottomNav.bottom-nav button{color:#8391a5!important;transition:color .25s,background .25s,transform .25s}
+#bottomNav.bottom-nav button.active{color:#f0d9a8!important;background:linear-gradient(145deg,rgba(217,189,131,.16),rgba(71,127,224,.1))!important;box-shadow:inset 0 1px rgba(255,255,255,.07)}
+#bottomNav.bottom-nav button:active{transform:scale(.94)}
+.modal{backdrop-filter:blur(15px);background:rgba(3,6,11,.72)}.modal-card{background:linear-gradient(145deg,#192333,#101722);border-color:rgba(190,207,232,.17);box-shadow:0 30px 90px #000b,inset 0 1px rgba(255,255,255,.07)}
+.secret-box{background:#0b111b;border-color:rgba(159,201,255,.18)}
+#toast{background:rgba(20,30,44,.96);border-color:rgba(190,207,232,.2);backdrop-filter:blur(16px)}
+/* Casino lobby: dimensional glass panels and restrained gold highlights */
+.casino-page{perspective:1400px}
+.casino-hero{padding:clamp(25px,4vw,42px);min-height:270px;border-radius:28px;border:1px solid rgba(217,189,131,.24);background:radial-gradient(ellipse at 78% 10%,rgba(75,117,184,.26),transparent 43%),radial-gradient(ellipse at 12% 100%,rgba(217,189,131,.09),transparent 40%),linear-gradient(145deg,#1b2637,#0c121d 75%);box-shadow:0 28px 75px #0007,inset 0 1px rgba(255,255,255,.08)}
+.casino-hero:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 25%,rgba(255,255,255,.045) 50%,transparent 75%);transform:translateX(-100%);animation:premium-sheen 10s ease-in-out infinite}
+.casino-hero h2{font-size:clamp(34px,5vw,48px);letter-spacing:-1.8px}.casino-hero h2 span{font-size:clamp(20px,3vw,27px);background:linear-gradient(90deg,#f1dfb7,#a8c9f8);color:transparent;background-clip:text;-webkit-background-clip:text}
+.casino-hero p{max-width:470px;color:#aab8cb;font-size:13px}.casino-orb{opacity:.38;filter:blur(1px);mix-blend-mode:screen}.orb-one{width:250px;height:250px;background:radial-gradient(circle at 35% 35%,#a9caffaa,#477fe000 70%)}.orb-two{width:190px;height:190px;background:radial-gradient(circle,#d9bd833d,transparent 70%)}
+.casino-wallet{min-width:230px;padding:16px 19px;border-radius:18px;border:1px solid rgba(217,189,131,.27);background:linear-gradient(145deg,rgba(217,189,131,.12),rgba(255,255,255,.025));box-shadow:0 12px 30px #0003,inset 0 1px rgba(255,255,255,.09);backdrop-filter:blur(14px)}.casino-wallet small{color:#d9bd83}.casino-wallet b{font-size:32px;letter-spacing:-1px}.casino-wallet i{color:#94a2b6}
+.casino-notice{border-color:rgba(159,201,255,.13);background:linear-gradient(120deg,#182438,#111a28);color:#9eacc0;border-radius:15px;padding:14px 16px}
+.casino-games{gap:15px;perspective:1000px}.casino-game{min-height:190px;padding:19px;border-radius:21px!important;border:1px solid rgba(185,204,235,.15)!important;background:radial-gradient(circle at 100% 0,rgba(71,127,224,.12),transparent 42%),linear-gradient(145deg,#1b2637,#101722 76%)!important;box-shadow:0 16px 36px #0005,inset 0 1px rgba(255,255,255,.07)!important;transform-style:preserve-3d;transition:transform .45s cubic-bezier(.2,.75,.2,1),border-color .35s,box-shadow .35s;animation:casino-card-in .65s cubic-bezier(.2,.75,.2,1) both}
+.casino-game:before{content:"";position:absolute;inset:1px;border-radius:20px;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.07),transparent 30%,transparent 70%,rgba(217,189,131,.06));opacity:.7}
+.casino-game:after{width:170px;height:170px;right:-78px;top:-88px;background:radial-gradient(circle,rgba(159,201,255,.17),transparent 70%);filter:blur(2px)}
+.casino-game:hover{transform:translateY(-7px) rotateX(2deg) rotateY(-2deg);border-color:rgba(217,189,131,.42)!important;box-shadow:0 25px 55px #0008,inset 0 1px rgba(255,255,255,.1)!important}
+.game-icon{position:relative;z-index:1;display:grid;place-items:center;width:56px;height:56px;border-radius:17px;border:1px solid rgba(217,189,131,.2);background:linear-gradient(145deg,rgba(217,189,131,.17),rgba(71,127,224,.12));box-shadow:0 10px 25px #0004,inset 0 1px rgba(255,255,255,.15);transform:translateZ(20px)}
+.game-icon .arc-icon-svg{width:37px;height:37px;filter:drop-shadow(0 5px 7px #0008)}
+.game-meta,.game-desc,.casino-game button{position:relative;z-index:1;transform:translateZ(10px)}.game-meta b{font-size:16px!important}.game-meta span{color:#d9bd83!important}.game-desc{color:#9aa8bb!important;font-size:11px;min-height:33px}
+.casino-game button{border:1px solid rgba(217,189,131,.3)!important;border-radius:12px!important;background:linear-gradient(110deg,rgba(217,189,131,.18),rgba(71,127,224,.1))!important;color:#f0d9a8!important;padding:12px 14px!important;box-shadow:inset 0 1px rgba(255,255,255,.08);transition:transform .25s,background .25s}
+.casino-game button:hover{background:linear-gradient(110deg,rgba(217,189,131,.28),rgba(71,127,224,.16))!important;transform:translateY(-1px)}
+.casino-history-head h3{color:#f1f4f9!important}.casino-history-head button,.casino-secondary{border-color:rgba(190,207,232,.15);background:#172233;color:#c1ccdc}.casino-history{border-color:rgba(190,207,232,.14);background:#111a27;border-radius:17px}.casino-history-row{border-color:rgba(190,207,232,.1)}
+.arcade{background:radial-gradient(ellipse at 75% 0,rgba(65,105,169,.22),transparent 45%),linear-gradient(155deg,#080d16,#111b2b 55%,#080d16)!important}
+.arc-stage{border-color:rgba(190,207,232,.17)!important;border-radius:24px!important;background:radial-gradient(ellipse at 50% 0,rgba(71,127,224,.16),transparent 60%),linear-gradient(145deg,#1a2638,#0d1522)!important;box-shadow:0 20px 45px #0005,inset 0 1px rgba(255,255,255,.07)}
+.arc-go{background:linear-gradient(115deg,#e6d0a1,#b18a4d)!important;color:#211a10!important;box-shadow:0 12px 28px rgba(177,138,77,.2),inset 0 1px rgba(255,255,255,.4)!important}.arc-go.alt{background:linear-gradient(115deg,#b8d7ff,#5686d2)!important;color:#091321!important}
+.arc-seg button,.arc-two button,.arc-bet-in button,.arc-bet-in label,.arc-bet-presets button{background:linear-gradient(145deg,#1a2638,#111a27)!important;border-color:rgba(190,207,232,.15)!important;color:#c5d0e0!important}
+.arc-seg button.on{background:linear-gradient(120deg,#315b91,#1d3a61)!important;border-color:#9fc9ff!important;color:#fff!important}
+.arc-stats>div{background:linear-gradient(145deg,#1a2638,#101925)!important;border-color:rgba(190,207,232,.14)!important;border-radius:14px}
+.arc-fair{background:#101a28!important;border-color:rgba(190,207,232,.13)!important}.arc-resume{background:rgba(217,189,131,.1)!important;border-color:rgba(217,189,131,.25)!important;color:#e7d4ad!important}.arc-resume button{background:linear-gradient(120deg,#e6d0a1,#b18a4d)!important;color:#211a10!important}
+.order-code b{color:#f0d9a8}
+@keyframes premium-sheen{0%,65%{transform:translateX(-110%)}85%,100%{transform:translateX(110%)}}
+@keyframes crystal-drift{0%,100%{transform:translate3d(0,0,0) rotate(-8deg)}50%{transform:translate3d(0,-10px,0) rotate(-4deg)}}
+@media(max-width:650px){.hero{margin-top:14px;padding:30px 19px 26px;border-radius:23px}.hero h1{font-size:clamp(38px,10vw,52px);letter-spacing:-2px}.hero-art{width:54%;right:-12%;opacity:.35}.hero p{max-width:75%;font-size:12px}.hero-stats{gap:20px}.catalog{grid-template-columns:1fr;gap:11px}.item{padding:17px}.casino-hero{min-height:0;padding:25px 19px;border-radius:23px}.casino-games{gap:11px}.casino-game{padding:14px;min-height:180px}.casino-game:hover{transform:translateY(-2px)}.game-icon{width:49px;height:49px}.game-icon .arc-icon-svg{width:33px;height:33px}}
+@media(max-width:390px){.casino-games{grid-template-columns:1fr}.casino-game{min-height:0}.hero p{max-width:90%}.hero-art{opacity:.22}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.hero:before,.casino-hero:before{display:none}}

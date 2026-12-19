@@ -467,6 +467,17 @@ const GAMES = {
 function renderLobby() {
   const g = $('arcGames'); if (!g) return;
   g.innerHTML = Object.entries(GAMES).map(([k, x]) => `<article class="casino-game"><div class="game-icon">${x.ico}</div><div class="game-meta"><b>${x.name}</b><span>${x.tag}</span></div><div class="game-desc">${x.desc}</div><button type="button" data-arc="${k}">Играть ${ico('arrow')}</button></article>`).join('');
+  if (!reduced && matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    g.querySelectorAll('.casino-game').forEach(card => {
+      card.addEventListener('pointermove', e => {
+        const r = card.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width - .5;
+        const y = (e.clientY - r.top) / r.height - .5;
+        card.style.transform = `perspective(900px) translateY(-5px) rotateX(${-y * 5}deg) rotateY(${x * 7}deg)`;
+      });
+      card.addEventListener('pointerleave', () => { card.style.transform = ''; });
+    });
+  }
   const a = S.active;
   $('arcResume').innerHTML = a ? `<div class="arc-resume"><span>Незавершённый раунд: <b>${GAMES[a.game].name}</b>, ставка ${fmt(a.bet)} ${U}</span><button type="button" data-arc="${a.game}">Продолжить</button></div>` : '';
   $('arcSound').textContent = S.sound ? 'Звук: вкл' : 'Звук: выкл'; tickLobby();
