@@ -21,7 +21,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import or_, select, update, func
 
-from .db import ArcadeRound, CasinoBet, SessionLocal, User, utcnow
+from .db import ArcadeRound, CasinoBet, SessionLocal, User, UserGift, utcnow
 
 RTP = 0.97                      # теоретический возврат Dice / Mines / Coin / Crash
 MIN_BET = 10_00                  # 10 ₴
@@ -31,6 +31,20 @@ GROWTH = 0.12                   # Crash: множитель = e^(GROWTH * сек
 COIN_MAX = 10                   # серия монетки; на 10-й победе выплата автоматически
 SLOTS = [("💎", 1, 120), ("7️⃣", 2, 50), ("🔔", 4, 20), ("🍋", 6, 10), ("🍒", 9, 8), ("❄️", 10, 5)]  # символ, вес, x за 3 в ряд
 SLOT_TWO_CHERRY, SLOT_ONE_CHERRY = 20_000, 4_000
+
+
+# Рыбалка: (вес из 1000, множитель). Σ вес·x = 970 → RTP 97 %
+FISH = [(663, 0), (200, 1.5), (20, 2), (70, 3), (30, 5), (12, 10), (4, 25), (1, 50)]
+GIFT_SELL = 0.85                 # выкуп подарка обратно на баланс
+UP_MIN, UP_MAX = 0.01, 0.90      # границы шанса апгрейда
+# key, название, эмодзи, цена ₴, цвет
+GIFTS = [("bear", "Мишка", "🧸", 40, "#c98b5a"), ("heart", "Сердце", "💝", 60, "#ff5d8f"),
+         ("rose", "Роза", "🌹", 90, "#e5375a"), ("box", "Подарок", "🎁", 120, "#4aa3ff"),
+         ("cake", "Торт", "🎂", 180, "#ffb86b"), ("champ", "Шампанское", "🍾", 300, "#f8d477"),
+         ("rocket", "Ракета", "🚀", 450, "#6aa8ff"), ("cup", "Кубок", "🏆", 800, "#ffc53d"),
+         ("ring", "Кольцо", "💍", 1500, "#b58cff"), ("gem", "Алмаз", "💎", 3000, "#4ff0d8"),
+         ("dragon", "Дракон", "🐉", 6000, "#4be3a0"), ("crown", "Корона", "👑", 12000, "#ffd24d")]
+GIFT_MAP = {g[0]: g for g in GIFTS}
 
 
 # ---------------------------------------------------------------- честность
@@ -200,7 +214,9 @@ def _view(r: ArcadeRound, bal: int) -> dict:
 def _config() -> dict:
     return {"min": MIN_BET / 100, "max": MAX_BET / 100, "rtp": RTP, "growth": GROWTH, "coin_max": COIN_MAX,
             "slots": [{"s": s, "x": x} for s, _, x in SLOTS], "slots_two": SLOT_TWO_CHERRY / 10_000,
-            "slots_one": SLOT_ONE_CHERRY / 10_000}
+            "slots_one": SLOT_ONE_CHERRY / 10_000,
+            "fish": [{"w": w, "x": x} for w, x in FISH], "sell": GIFT_SELL,
+            "gifts": [{"key": k, "name": n, "emoji": e, "price": p, "color": c} for k, n, e, p, c in GIFTS]}
 
 
 # ---------------------------------------------------------------- роутер
@@ -424,6 +440,130 @@ def make_arcade_router(auth_user) -> APIRouter:
         t = min(max(0.0, claimed), now - d["t0"])                    # нельзя «заявить» время из будущего
         mult = max(10_000, mult_at(t))
         await _finish(db, r, r.bet * mult // 10_000, mult, {**d, "cash": mult})
+
+    @router.post("/fish")
+    async def fish(request: Request):
+        uid = (await auth_user(request))["id"]
+        data = await request.json()
+        bet, rid = _cents(data.get("bet")), _rid(data)
+
+        def compute(r):
+            n = fi(r.seed, r.client_seed, r.nonce, "fish") % 1000
+            for idx, (w, x) in enumerate(FISH):
+                if n < w:
+                    return int(x * 10_000), {"fish": idx, "x": x}
+                n -= w
+            return 0, {"fish": 0, "x": 0}
+        return await _instant(uid, "fish", bet, rid, compute)
+
+    # ------------------------------------------------ подарки
+    async def _inv(db, uid: int):
+        rows = (await db.execute(select(UserGift).where(UserGift.user_id == uid, UserGift.state == "owned")
+                                 .order_by(UserGift.id.desc()))).scalars().all()
+        return [{"id": g.id, "key": g.gift_key, "price": g.price / 100, "num": g.num} for g in rows]
+
+    async def _give(db, uid: int, key: str):
+        g = GIFT_MAP[key]
+        row = UserGift(user_id=uid, gift_key=key, price=g[3] * 100, num=secrets.randbelow(90_000) + 1000,
+                       created_at=utcnow())
+        db.add(row)
+        await db.flush()
+        return row
+
+    @router.get("/gifts")
+    async def gifts(request: Request):
+        uid = (await auth_user(request))["id"]
+        async with SessionLocal() as db:
+            return {"inv": await _inv(db, uid), "balance": await _bal(db, uid) / 100}
+
+    @router.post("/gift/buy")
+    async def gift_buy(request: Request):
+        uid = (await auth_user(request))["id"]
+        key = str((await request.json()).get("key"))
+        if key not in GIFT_MAP:
+            raise HTTPException(400, "Такого подарка нет.")
+        async with SessionLocal() as db:
+            async with db.begin():
+                await _prep(db, uid)
+                await _debit(db, uid, GIFT_MAP[key][3] * 100)
+                await _give(db, uid, key)
+                return {"inv": await _inv(db, uid), "balance": await _bal(db, uid) / 100}
+
+    @router.post("/gift/sell")
+    async def gift_sell(request: Request):
+        uid = (await auth_user(request))["id"]
+        try:
+            gid = int((await request.json()).get("id"))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Некорректный подарок.")
+        async with SessionLocal() as db:
+            async with db.begin():
+                await _prep(db, uid)
+                res = await db.execute(update(UserGift).where(
+                    UserGift.id == gid, UserGift.user_id == uid, UserGift.state == "owned").values(state="sold"))
+                if res.rowcount != 1:
+                    raise HTTPException(400, "Подарок не найден.")
+                price = await db.scalar(select(UserGift.price).where(UserGift.id == gid))
+                await _credit(db, uid, int(price * GIFT_SELL))
+                return {"inv": await _inv(db, uid), "balance": await _bal(db, uid) / 100}
+
+    @router.post("/upgrade")
+    async def upgrade(request: Request):
+        """Апгрейдер: ставка — сумма с баланса или свой подарок; цель — подарок дороже ставки."""
+        uid = (await auth_user(request))["id"]
+        data = await request.json()
+        rid, target = _rid(data), str(data.get("target"))
+        if target not in GIFT_MAP:
+            raise HTTPException(400, "Выберите подарок-цель.")
+        tprice = GIFT_MAP[target][3] * 100
+        async with SessionLocal() as db:
+            async with db.begin():
+                await _prep(db, uid)
+                dup = (await db.execute(select(ArcadeRound).where(ArcadeRound.request_id == rid))).scalar_one_or_none()
+                if dup:
+                    if dup.user_id != uid:
+                        raise HTTPException(400, "Некорректный идентификатор раунда.")
+                    return _view(dup, await _bal(db, uid))
+                await _guard(db, uid)
+                gid = data.get("gift_id")
+                if gid:
+                    res = await db.execute(update(UserGift).where(
+                        UserGift.id == int(gid), UserGift.user_id == uid, UserGift.state == "owned").values(state="burned"))
+                    if res.rowcount != 1:
+                        raise HTTPException(400, "Подарок не найден.")
+                    stake = int(await db.scalar(select(UserGift.price).where(UserGift.id == int(gid))))
+                else:
+                    stake = _cents(data.get("bet"))
+                    await _debit(db, uid, stake)
+                if stake >= tprice:
+                    raise HTTPException(400, "Цель должна быть дороже ставки.")
+                chance = min(UP_MAX, max(UP_MIN, RTP * stake / tprice))
+                r = await _create(db, uid, "upgrade", stake, {}, rid)
+                roll = fu(r.seed, r.client_seed, r.nonce, "upgrade") * 100
+                win = roll < chance * 100
+                if win:
+                    await _give(db, uid, target)
+                mult = int(tprice * 10_000 / stake) if win else 0
+                await _finish(db, r, 0, mult, {"roll": round(roll, 2), "chance": round(chance * 100, 2), "win": win,
+                                               "target": target, "gift": bool(gid)})
+                out = _view(r, await _bal(db, uid))
+                out["win"] = win
+                out["inv"] = await _inv(db, uid)
+                return out
+
+    @router.get("/profile")
+    async def profile(request: Request):
+        user = await auth_user(request)
+        uid = user["id"]
+        async with SessionLocal() as db:
+            u = await db.get(User, uid)
+            st = (await db.execute(select(func.count(CasinoBet.id), func.coalesce(func.sum(CasinoBet.bet), 0),
+                                          func.coalesce(func.sum(CasinoBet.payout), 0))
+                                   .where(CasinoBet.user_id == uid))).one()
+            inv = await _inv(db, uid)
+        return {"id": uid, "name": u.first_name or user["name"], "username": u.username or "",
+                "balance": (u.balance_cents or 0) / 100, "rounds": int(st[0]), "wagered": int(st[1]) / 100,
+                "won": int(st[2]) / 100, "since": u.created_at.isoformat() if u.created_at else "", "inv": inv}
 
     @router.get("/history")
     async def history(request: Request):

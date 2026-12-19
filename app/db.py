@@ -144,6 +144,18 @@ class ArcadeRound(Base):
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
+class UserGift(Base):
+    """NFT-подарок пользователя (виден только в боте). price — стоимость в копейках на момент получения."""
+    __tablename__ = "user_gifts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    gift_key: Mapped[str] = mapped_column(String(24))
+    price: Mapped[int] = mapped_column(BigInteger)
+    state: Mapped[str] = mapped_column(String(8), default="owned", index=True)  # owned | sold | burned
+    num: Mapped[int] = mapped_column(Integer, default=0)                         # серийный номер #1234
+    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
 class CasinoBet(Base):
     __tablename__ = "casino_bets"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

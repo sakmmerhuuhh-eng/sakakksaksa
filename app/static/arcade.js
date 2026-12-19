@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
 const U = '₴';
 const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const S = {cfg: null, balance: 0, active: null, bet: 50, sound: false, turbo: false, loaded: false};
+const S = {hist: [], cfg: null, balance: 0, active: null, bet: 50, sound: false, turbo: false, loaded: false};
 let ctl = null;
 try { S.sound = localStorage.getItem('arc_sound') === '1'; } catch (_) {}
 
@@ -330,9 +330,13 @@ function minesGame(root, resume) {
 }
 
 /* ---------- Краш ---------- */
-function crashGame(root, resume) {
+const ROCKET_WORLD = `${skin === 'plane' ? PLANE_WORLD : ROCKET_WORLD}`;
+const PLANE_WORLD = `<div class="crash-world" aria-hidden="true"><i class="plane-sun"></i><i class="plane-cloud c1"></i><i class="plane-cloud c2"></i><i class="plane-cloud c3"></i><i class="plane-run"></i>
+  <div class="crash-plane" id="kRocket"><svg viewBox="0 0 124 64"><path d="M10 32Q12 21 42 19L90 19Q114 23 119 32 114 41 90 43L42 45Q12 43 10 32Z" fill="#ff4d4d" stroke="#fff" stroke-width="2.5"/><path d="M52 32 32 58H62L82 32Z" fill="#d93232"/><path d="M14 30 3 10H24L36 25Z" fill="#c92b2b"/><ellipse cx="90" cy="26" rx="13" ry="7.5" fill="#bfe9ff" stroke="#fff" stroke-width="2"/><rect x="26" y="30" width="62" height="5" fill="#fff" opacity=".85"/><text x="44" y="42" font-size="9" font-weight="800" fill="#fff" font-family="sans-serif">OWR</text><rect x="120" y="20" width="3" height="24" rx="1.5" fill="#e8eef7"/><circle cx="44" cy="52" r="4.5" fill="#222"/><circle cx="76" cy="52" r="4.5" fill="#222"/></svg><i class="plane-trail"></i></div>
+  <div class="crash-explosion-3d" id="kExplosion"><i></i><i></i><i></i><b></b><em></em></div></div>`;
+function crashGame(root, resume, skin = 'rocket') {
   let round = null, running = false, cashing = false, dead = false, base = {perf: 0, el: 0}, raf = 0, pollId = 0, ended = false;
-  root.innerHTML = `<div class="arc-stage crash-stage" id="kStage"><canvas id="kCv"></canvas>
+  root.innerHTML = `<div class="arc-stage crash-stage skin-${skin}" id="kStage"><canvas id="kCv"></canvas>
     <div class="crash-world" aria-hidden="true">
       <div class="crash-nebula nebula-a"></div><div class="crash-nebula nebula-b"></div>
       <div class="crash-orbit orbit-a"></div><div class="crash-orbit orbit-b"></div>
@@ -345,18 +349,19 @@ function crashGame(root, resume) {
       <div class="crash-speed-lines"></div>
     </div>
     <div class="crash-mul" id="kMul">1.00×</div><div class="crash-sub" id="kSub">Запусти ракету и забери выигрыш до взрыва</div></div>
-    <div id="kSetup">${betHTML()}<div class="crash-auto"><label><input type="checkbox" id="kAutoOn"> Автовывод на</label><input type="number" id="kAuto" min="1.1" max="1000" step="0.1" value="2"><span>×</span></div><button class="arc-go" id="kGo" type="button">${ico('rocket','button-art')} Запустить</button></div>
+    <div class="crash-hist" id="kHist"></div><div id="kSetup">${betHTML()}<div class="crash-auto"><label><input type="checkbox" id="kAutoOn"> Автовывод на</label><input type="number" id="kAuto" min="1.1" max="1000" step="0.1" value="2"><span>×</span></div><button class="arc-go" id="kGo" type="button">${ico('rocket','button-art')} Запустить</button></div>
     <div id="kPlay" hidden><button class="arc-go alt" id="kCash" type="button">Забрать</button></div><div class="arc-res" id="kRes"></div>`;
   bindBet(root);
   const cv = $('kCv'), cx = cv.getContext('2d'), g = S.cfg.growth;
   const stars = Array.from({length: 46}, () => ({x: Math.random(), y: Math.random() * 270, r: 1 + Math.random() * 1.6, a: .3 + Math.random() * .6, v: .3 + Math.random()}));
+  const renderHist = () => { const h = $('kHist'); if (h) h.innerHTML = S.hist.slice(0, 18).map(v => `<span class="${v >= 5 ? 'gold' : v >= 2 ? 'blue' : ''}">x${v.toFixed(2)}</span>`).join(''); };
   const rocketEl = $('kRocket'), explosionEl = $('kExplosion');
   const colorFor = m => Number(m || 1) >= 5 ? '#f4c978' : '#70e6d0';
   const fit = () => { const d = devicePixelRatio || 1; cv.width = cv.clientWidth * d; cv.height = cv.clientHeight * d; cx.setTransform(d, 0, 0, d, 0, 0); };
   const tNow = () => base.el + (performance.now() - base.perf) / 1000;
   function draw(t, m, boom) {
     const W = cv.clientWidth, H = cv.clientHeight, pad = 26;
-    const sky = cx.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#07122a'); sky.addColorStop(1, '#0d2f52'); cx.fillStyle = sky; cx.fillRect(0, 0, W, H);
+    const sky = cx.createLinearGradient(0, 0, 0, H); if (skin === 'plane') { sky.addColorStop(0, '#171447'); sky.addColorStop(.55, '#6b2f7a'); sky.addColorStop(1, '#ff9b6b'); } else { sky.addColorStop(0, '#07122a'); sky.addColorStop(1, '#0d2f52'); } cx.fillStyle = sky; cx.fillRect(0, 0, W, H);
     stars.forEach(s => { cx.globalAlpha = s.a; cx.fillStyle = '#fff'; cx.fillRect(s.x * W, (s.y + t * s.v * 18) % H, s.r, s.r); }); cx.globalAlpha = 1;
     const tMax = Math.max(5, t * 1.1), yMax = Math.max(2, m * 1.2);
     const X = tt => pad + tt / tMax * (W - pad * 2), Y = tt => H - pad - (Math.exp(g * tt) - 1) / (yMax - 1) * (H - pad * 2 - 40);
@@ -370,7 +375,7 @@ function crashGame(root, resume) {
     const px = X(t), py = Y(t), ang = Math.atan2(-(Y(t) - Y(Math.max(0, t - .05))), X(t) - X(Math.max(0, t - .05)));
     if (rocketEl) {
       rocketEl.style.left = `${px}px`; rocketEl.style.top = `${py}px`;
-      rocketEl.style.setProperty('--flight-angle', `${Math.max(-42, Math.min(42, ang * 180 / Math.PI - 35))}deg`);
+      rocketEl.style.setProperty('--flight-angle', skin === 'plane' ? `${-Math.min(32, ang * 180 / Math.PI * .6)}deg` : `${Math.max(25, Math.min(90, 90 - ang * 180 / Math.PI))}deg`);
       rocketEl.classList.toggle('is-hidden', !!boom);
     }
     if (explosionEl) {
@@ -386,7 +391,7 @@ function crashGame(root, resume) {
   }
   function begin(v) {
     round = v; ended = false; cashing = false; running = true; base = {perf: performance.now(), el: v.elapsed};
-    $('kSetup').hidden = true; $('kPlay').hidden = false; $('kCash').disabled = false; $('kRes').innerHTML = ''; $('kStage').className = 'arc-stage crash-stage';
+    $('kSetup').hidden = true; $('kPlay').hidden = false; $('kCash').disabled = false; $('kRes').innerHTML = ''; $('kStage').className = 'arc-stage crash-stage skin-' + skin + '';
     $('kSub').textContent = v.auto ? `Автовывод на ${v.auto.toFixed(2)}×` : 'Жми «Забрать» пока ракета летит!';
     $('kRocket')?.classList.remove('is-hidden'); $('kExplosion')?.classList.remove('is-active');
     loop(); clearInterval(pollId); pollId = setInterval(poll, 320);
@@ -397,17 +402,17 @@ function crashGame(root, resume) {
   }
   async function finish(r) {
     if (ended) return; ended = true; running = false; clearInterval(pollId); cancelAnimationFrame(raf); setBalance(r.balance, r.cash > 0);
-    const crashT = Math.log(r.crash) / g, won = r.cash > 0;
+    const crashT = Math.log(r.crash) / g, won = r.cash > 0; S.hist.unshift(r.crash); renderHist();
     $('kPlay').hidden = true; $('kSetup').hidden = false;
     if (won) {
-      const ct = Math.log(r.cash) / g; show(ct, r.cash); $('kStage').className = 'arc-stage crash-stage win'; $('kSub').textContent = `Забрал ×${r.cash.toFixed(2)}`;
+      const ct = Math.log(r.cash) / g; show(ct, r.cash); $('kStage').className = 'arc-stage crash-stage skin-' + skin + ' win'; $('kSub').textContent = `Забрал ×${r.cash.toFixed(2)}`;
       $('kRes').innerHTML = resultHTML(r); finalFx(r);
       if (!reduced) { const from = performance.now(), dur = Math.max(500, Math.min(2800, (crashT - ct) * 1000));
         await new Promise(done => { const st = now => { if (dead) return done(); const p = Math.min(1, (now - from) / dur), t = ct + (crashT - ct) * p; show(t, Math.exp(g * t)); p < 1 ? requestAnimationFrame(st) : done(); }; requestAnimationFrame(st); });
       }
       if (dead) return; show(crashT, r.crash, true); $('kSub').textContent = `Ракета улетела на ×${r.crash.toFixed(2)}`;
     } else {
-      show(crashT, r.crash, true); sfx.boom(); hap('heavy'); $('kStage').className = 'arc-stage crash-stage lose shake'; $('kSub').textContent = `Взрыв на ×${r.crash.toFixed(2)}`;
+      show(crashT, r.crash, true); sfx.boom(); hap('heavy'); $('kStage').className = 'arc-stage crash-stage skin-' + skin + ' lose shake'; $('kSub').textContent = `Взрыв на ×${r.crash.toFixed(2)}`;
       $('kRes').innerHTML = resultHTML(r); finalFx(r);
     }
   }
@@ -425,7 +430,7 @@ function crashGame(root, resume) {
     catch (e) { toast(e.message); cashing = false; $('kCash').disabled = false; }
   }
   $('kGo').onclick = start; $('kCash').onclick = cash;
-  addEventListener('resize', fit); fit(); show(0, 1);
+  addEventListener('resize', fit); fit(); show(0, 1); renderHist();
   if (resume && resume.state === 'active') begin(resume);
   return {destroy() { dead = true; running = false; clearInterval(pollId); cancelAnimationFrame(raf); removeEventListener('resize', fit); }, resumeMotion() { if (running && !dead && !document.hidden) { cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); } }, danger: () => running && !cashing};
 }
@@ -471,12 +476,142 @@ function slotsGame(root) {
   return {destroy() { dead = true; }, danger: () => false};
 }
 
+/* ---------- подарки (NFT, живут только в боте) ---------- */
+const GM = () => Object.fromEntries(S.cfg.gifts.map(g => [g.key, g]));
+const gTile = (g, attrs = '', cls = '') => `<button type="button" class="gift-tile ${cls}" style="--c:${g.color}" ${attrs}><span class="gt-art">${g.emoji}</span><b>${esc(g.name)}</b><small>${fmt(g.price)} ${U}</small></button>`;
+function giftPanel(el, inv, done) {
+  const M = GM();
+  el.innerHTML = `<h4 class="gp-h">Мои подарки <span>${inv.length}</span></h4>` + (inv.length
+    ? `<div class="gift-grid">${inv.map(it => { const g = {...M[it.key], ...it}; return `<div class="gift-own" style="--c:${g.color}"><span class="gt-art">${g.emoji}</span><b>${esc(g.name)}</b><em>#${it.num}</em><button type="button" data-sell="${it.id}">Продать ${fmt(it.price * S.cfg.sell)} ${U}</button></div>`; }).join('')}</div>`
+    : `<div class="casino-empty">Пока пусто — купи подарок или выиграй его в апгрейдере.</div>`)
+    + `<h4 class="gp-h">Магазин подарков</h4><div class="gift-grid">${S.cfg.gifts.map(g => `<div class="gift-own" style="--c:${g.color}"><span class="gt-art">${g.emoji}</span><b>${esc(g.name)}</b><button type="button" data-buy="${g.key}">${fmt(g.price)} ${U}</button></div>`).join('')}</div>`;
+  el.onclick = async e => {
+    const b = e.target.closest('[data-sell],[data-buy]'); if (!b || b.disabled) return; b.disabled = true;
+    try {
+      const buy = !!b.dataset.buy, r = buy ? await post('gift/buy', {key: b.dataset.buy}) : await post('gift/sell', {id: +b.dataset.sell});
+      setBalance(r.balance); sfx.click(); hap('ok'); toast(buy ? 'Подарок куплен' : 'Подарок продан'); done(r.inv);
+    } catch (err) { toast(err.message); b.disabled = false; }
+  };
+}
+function giftsGame(root) {
+  let dead = false;
+  root.innerHTML = '<div class="gp-note">NFT-подарки хранятся в профиле бота. Их можно ставить в апгрейдере или продать обратно за 85% цены.</div><div id="gsBox"><div class="casino-empty">Загрузка…</div></div>';
+  const draw = inv => { if (!dead) giftPanel($('gsBox'), inv, draw); };
+  get('gifts').then(g => { setBalance(g.balance, false); draw(g.inv); }).catch(e => toast(e.message));
+  return {destroy() { dead = true; }, danger: () => false};
+}
+
+/* ---------- апгрейдер ---------- */
+function upgraderGame(root) {
+  let inv = [], target = null, gift = null, mode = 'bal', busy = false, dead = false;
+  const C = 2 * Math.PI * 90, M = GM();
+  root.innerHTML = `<div class="up-wrap"><div class="up-wheel"><svg viewBox="0 0 220 220"><circle cx="110" cy="110" r="90" class="up-track"/><circle cx="110" cy="110" r="90" class="up-win" id="upArc" transform="rotate(-90 110 110)" stroke-dasharray="0 ${C}"/></svg><div class="up-ptr" id="upPtr"><i></i></div><div class="up-center"><b id="upPct">—</b><small id="upLbl">выбери цель</small></div></div>
+    <div class="up-pair"><div class="up-slot" id="upFrom"></div><div class="up-arrow">→</div><div class="up-slot" id="upTo"></div></div>
+    <div class="up-tabs"><button type="button" data-t="bal" class="on">Баланс</button><button type="button" data-t="inv">Мои подарки</button></div>
+    <div id="upStake"></div><div class="gp-h">Цель</div><div class="up-targets" id="upTargets"></div>
+    <button class="arc-go" id="upGo" type="button" disabled>Апгрейд</button><div class="arc-res" id="upRes"></div></div>`;
+  bindBet(root);
+  const stake = () => gift ? gift.price : (betValue() || 0);
+  const chanceOf = (s, t) => Math.min(.9, Math.max(.01, S.cfg.rtp * s / t));
+  function setArc(p) { $('upArc').setAttribute('stroke-dasharray', `${p / 100 * C} ${C}`); }
+  function paint() {
+    if (dead) return;
+    const sv = stake(), t = target ? M[target] : null, ok = !!t && sv > 0 && sv < t.price, p = ok ? chanceOf(sv, t.price) * 100 : 0;
+    setArc(p); $('upPct').textContent = ok ? p.toFixed(2) + '%' : '—';
+    $('upLbl').textContent = !t ? 'выбери цель' : ok ? (p >= 50 ? 'высокий шанс' : p >= 20 ? 'средний шанс' : 'риск') : 'цель дороже ставки';
+    $('upPct').style.color = p >= 50 ? '#7dffc4' : p >= 20 ? '#f8d477' : '#ff9aa9';
+    $('upFrom').innerHTML = gift ? gTile({...M[gift.key], price: gift.price}) : `<div class="up-bal"><span>💰</span><b>${fmt(sv)} ${U}</b><small>с баланса</small></div>`;
+    $('upTo').innerHTML = t ? gTile(t) : '<div class="up-bal"><span>❔</span><small>цель</small></div>';
+    $('upTargets').innerHTML = S.cfg.gifts.map(g => gTile(g, `data-target="${g.key}"`, (g.price <= sv ? 'dim ' : '') + (g.key === target ? 'sel' : ''))).join('');
+    $('upGo').disabled = !ok || busy;
+  }
+  function stakePanel() {
+    const box = $('upStake');
+    if (mode === 'bal') { box.innerHTML = betHTML(); }
+    else box.innerHTML = inv.length ? `<div class="up-targets">${inv.map(it => gTile({...M[it.key], price: it.price}, `data-gid="${it.id}"`, gift && gift.id === it.id ? 'sel' : '')).join('')}</div>` : '<div class="casino-empty">У тебя нет подарков. Купи в «Подарки» или в профиле.</div>';
+  }
+  root.addEventListener('input', paint);
+  root.addEventListener('click', e => {
+    const tab = e.target.closest('[data-t]'), tg2 = e.target.closest('[data-target]'), gi = e.target.closest('[data-gid]');
+    if (tab) { mode = tab.dataset.t; if (mode === 'bal') gift = null; root.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b === tab)); stakePanel(); paint(); }
+    if (tg2) { target = tg2.dataset.target; sfx.click(); paint(); }
+    if (gi) { gift = inv.find(x => x.id === +gi.dataset.gid); sfx.click(); stakePanel(); paint(); }
+  });
+  async function go() {
+    if (busy) return; const body = {target};
+    try { if (gift) body.gift_id = gift.id; else body.bet = getBet(); } catch (e) { return toast(e.message); }
+    busy = true; $('upGo').disabled = true; $('upRes').innerHTML = ''; hap('light');
+    let r; try { r = await post('upgrade', body); } catch (e) { busy = false; paint(); return toast(e.message); }
+    const rs = r.result, ptr = $('upPtr'); setArc(rs.chance);
+    ptr.style.transition = 'none'; ptr.style.transform = 'rotate(0deg)'; void ptr.offsetWidth;
+    if (!reduced) { ptr.style.transition = 'transform 4s cubic-bezier(.12,.7,.15,1)'; }
+    ptr.style.transform = `rotate(${(reduced ? 0 : 1440) + rs.roll * 3.6}deg)`;
+    await sleep(reduced ? 100 : 4200); if (dead) return;
+    setBalance(r.balance, r.win); inv = r.inv; gift = null; busy = false;
+    const t = M[rs.target];
+    $('upRes').innerHTML = `<div class="arc-result ${r.win ? 'win' : 'lose'}"><div class="up-got">${r.win ? `<span class="gt-art" style="--c:${t.color}">${t.emoji}</span>` : '💥'}</div><b>${r.win ? `Апгрейд удался: ${esc(t.name)}` : 'Не повезло — ставка сгорела'}</b><small>Выпало ${rs.roll.toFixed(2)} · шанс ${rs.chance.toFixed(2)}%</small><div class="up-ver"><button type="button" data-verify="${r.seed}|${r.hash}">Проверить честность</button> <span class="vstat"></span></div></div>`;
+    r.win ? (sfx.win(5), hap('ok')) : (sfx.lose(), hap('bad'));
+    stakePanel(); paint();
+  }
+  $('upGo').onclick = go;
+  get('gifts').then(g => { inv = g.inv; setBalance(g.balance, false); }).catch(() => {});
+  stakePanel(); paint();
+  return {destroy() { dead = true; }, danger: () => busy};
+}
+
+/* ---------- ледяная рыбалка ---------- */
+function fishGame(root) {
+  let busy = false, dead = false;
+  const COL = ['#6b7a90', '#4aa3ff', '#4be3a0', '#ffd24d', '#ff9a3d', '#b58cff', '#ff3d5a', '#ffd700'];
+  const fishSvg = c => `<svg viewBox="0 0 120 80"><path d="M8 40Q40-2 92 30L116 8 108 40 116 72 92 50Q40 82 8 40Z" fill="${c}" stroke="#fff8" stroke-width="3"/><circle cx="30" cy="34" r="5" fill="#fff"/><circle cx="29" cy="34" r="2.4" fill="#111"/><path d="M50 22Q60 40 50 58" stroke="#fff6" stroke-width="3" fill="none"/></svg>`;
+  root.innerHTML = `<div class="arc-stage fish-stage" id="fStage"><svg class="fish-scene" viewBox="0 0 360 210" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="fSky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#27507f"/><stop offset="1" stop-color="#b9d6ef"/></linearGradient></defs><rect width="360" height="210" fill="url(#fSky)"/><path d="M0 120Q60 98 120 116T250 108T360 118V210H0Z" fill="#dff0fb"/><rect x="40" y="92" width="52" height="34" fill="#7a5a43"/><path d="M34 94L66 74 98 94Z" fill="#e8f4ff"/><rect x="56" y="104" width="12" height="22" fill="#3b2a20"/><path d="M0 140Q180 126 360 140V210H0Z" fill="#f4fbff"/><ellipse cx="205" cy="168" rx="46" ry="11" fill="#0d2640"/><g id="fRod" style="transform-origin:150px 150px"><circle cx="148" cy="130" r="8" fill="#243a55"/><rect x="141" y="136" width="14" height="22" rx="4" fill="#d94b3d"/><path d="M152 138Q190 80 232 90" stroke="#5a3a22" stroke-width="3" fill="none"/><path id="fLine" d="M232 90L232 160" stroke="#fff" stroke-width="1.2"/></g></svg><i class="fish-snow"></i><div class="fish-pop" id="fPop"></div><div class="fish-badge" id="fBadge">?×</div><div class="crash-sub" id="fSub">Закинь удочку и вытяни рыбку</div></div>
+    <div class="fish-pay">${S.cfg.fish.slice(1).map((f, i) => `<span style="--c:${COL[i + 1]}">${fishSvg(COL[i + 1])}<b>×${f.x}</b></span>`).join('')}</div>
+    ${betHTML()}<button class="arc-go" id="fGo" type="button">🎣 Закинуть</button><div class="arc-res" id="fRes"></div>`;
+  bindBet(root);
+  async function cast() {
+    if (busy) return; let bet; try { bet = getBet(); } catch (e) { return toast(e.message); }
+    busy = true; $('fGo').disabled = true; $('fRes').innerHTML = ''; $('fPop').innerHTML = ''; $('fBadge').className = 'fish-badge'; $('fBadge').textContent = '?×'; hap('light'); sfx.click();
+    let r; try { r = await post('fish', {bet}); } catch (e) { busy = false; $('fGo').disabled = false; return toast(e.message); }
+    const st = $('fStage'); st.classList.remove('bite', 'win', 'lose'); void st.offsetWidth; st.classList.add('cast'); $('fSub').textContent = 'Клюёт…';
+    await sleep(reduced ? 200 : 1500); if (dead) return;
+    const x = r.result.x; st.classList.remove('cast'); st.classList.add('bite');
+    $('fPop').innerHTML = x ? fishSvg(COL[r.result.fish]) : '<span class="fish-boot">🥾</span>'; $('fPop').className = 'fish-pop jump';
+    $('fBadge').textContent = x ? `${x}×` : '0×'; $('fBadge').classList.add(x ? 'hit' : 'miss'); $('fSub').textContent = x ? `Поймал на ×${x}!` : 'Сорвалась… только ботинок';
+    setBalance(r.balance, r.win); st.classList.add(x ? 'win' : 'lose'); x ? (sfx.win(x), hap('ok')) : (sfx.lose(), hap('bad'));
+    $('fRes').innerHTML = resultHTML(r); finalFx(r); busy = false; $('fGo').disabled = false;
+  }
+  $('fGo').onclick = cast;
+  return {destroy() { dead = true; }, danger: () => false};
+}
+
+/* ---------- профиль ---------- */
+async function loadProfile() {
+  const box = $('profileBox'); if (!box) return;
+  if (!initData()) { box.innerHTML = '<div class="casino-empty">Откройте Mini App через Telegram-бота.</div>'; return; }
+  try {
+    if (!S.cfg) { const s = await get('state'); S.cfg = s.config; S.active = s.active; S.loaded = true; setBalance(s.balance, false); }
+    const p = await get('profile'), u = tg?.initDataUnsafe?.user || {}, ini = esc((p.name || '?').slice(0, 1).toUpperCase());
+    const ava = u.photo_url ? `<img src="${esc(u.photo_url)}" alt="">` : `<span>${ini}</span>`;
+    box.innerHTML = `<div class="pf-head"><div class="pf-ava">${ava}</div><div><h2>${esc(p.name || 'Игрок')}</h2><small>${p.username ? '@' + esc(p.username) + ' · ' : ''}ID ${p.id}</small></div></div>
+      <div class="pf-bal"><small>БАЛАНС</small><b>${fmt(p.balance)} ${U}</b></div>
+      <div class="pf-stats"><div><b>${p.rounds}</b><small>раундов</small></div><div><b>${fmt(p.wagered)}</b><small>поставлено</small></div><div><b>${p.inv.length}</b><small>подарков</small></div></div>
+      <div class="pf-gifts" id="pfGifts"></div><button class="arc-go" type="button" data-arc="upgrade">⏫ В апгрейдер</button>`;
+    setBalance(p.balance, false);
+    const draw = inv => { giftPanel($('pfGifts'), inv, draw); box.querySelector('.pf-stats div:last-child b').textContent = inv.length; };
+    draw(p.inv);
+  } catch (e) { box.innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; }
+}
+
 /* ---------- лобби ---------- */
 const GAMES = {
   dice: {ico: ico('dice'), name: 'Dice', tag: 'до ×49', desc: 'Выбери шанс сам: рискованнее — больше множитель', mod: diceGame},
   coin: {ico: ico('coin-head'), name: 'Монетка', tag: 'серия', desc: 'Угадывай подряд. Забрать или рискнуть — решаешь ты', mod: coinGame},
   mines: {ico: ico('mine'), name: 'Мины', tag: 'поле 5×5', desc: 'Открывай клетки и вовремя забирай выигрыш', mod: minesGame},
-  crash: {ico: ico('rocket'), name: 'Краш', tag: 'до ×1000', desc: 'Ракета растёт — успей нажать «Забрать»', mod: crashGame},
+  crash: {ico: ico('rocket'), name: 'Ракета', tag: 'до ×1000', desc: 'Ракета растёт — успей нажать «Забрать»', mod: (r, res) => crashGame(r, res, res ? (localStorage.getItem('arc_skin') || 'rocket') : 'rocket')},
+  plane: {ico: '<span class="emo">✈️</span>', name: 'Самолётик', tag: 'до ×1000', desc: 'Взлетай над закатом и сойди с рейса вовремя', mod: (r, res) => { try { localStorage.setItem('arc_skin', 'plane'); } catch (_) {} return crashGame(r, res, 'plane'); }},
+  fish: {ico: '<span class="emo">🎣</span>', name: 'Ледяная рыбалка', tag: 'до ×50', desc: 'Закинь удочку — вытяни рыбку с множителем', mod: fishGame},
+  upgrade: {ico: '<span class="emo">⏫</span>', name: 'Апгрейдер', tag: 'подарки', desc: 'Баланс или NFT-подарок → подарок дороже', mod: upgraderGame},
+  gifts: {ico: '<span class="emo">🎁</span>', name: 'Подарки', tag: 'NFT', desc: 'Купить, продать и собрать коллекцию', mod: giftsGame},
   slots: {ico: ico('seven'), name: 'Слоты', tag: 'до ×120', desc: 'Барабаны и комбинации', mod: slotsGame}
 };
 function renderLobby() {
@@ -503,7 +638,7 @@ function tickLobby() {
 async function loadHistory() {
   const box = $('arcHistory'); if (!box || !initData()) return;
   try {
-    const rows = await get('history'), names = {dice: 'Dice', coin: 'Монетка', mines: 'Мины', crash: 'Краш', slots: 'Слоты'};
+    const rows = await get('history'), names = {dice: 'Dice', coin: 'Монетка', mines: 'Мины', crash: 'Ракета', slots: 'Слоты', fish: 'Рыбалка', upgrade: 'Апгрейдер'};
     box.innerHTML = rows.length ? rows.map(x => { const net = x.payout - x.bet; return `<div class="casino-history-row"><div><b>${GAMES[x.game]?.ico || ''} ${names[x.game] || x.game}</b><small>ставка ${fmt(x.bet)} ${U}${x.mult ? ' · ×' + x.mult.toFixed(2) : ''}</small></div><div><b style="color:${net > 0 ? '#7dffc4' : net < 0 ? '#ff9aa9' : '#a9e6ff'}">${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))} ${U}</b></div></div>`; }).join('') : '<div class="casino-empty">История появится после первой игры.</div>';
   } catch (e) { box.innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; }
 }
@@ -546,6 +681,7 @@ $('arcSound')?.addEventListener('click', () => { S.sound = !S.sound; try { local
 
 window.Arcade = {
   onTab() { refresh(); },
+  onProfile: loadProfile,
   isOpen: () => !$('arcade').hidden || !!$('arcModal') && !$('arcModal').hidden,
   resumeMotion: () => { if (ctl?.resumeMotion) ctl.resumeMotion(); },
   handleBack() {

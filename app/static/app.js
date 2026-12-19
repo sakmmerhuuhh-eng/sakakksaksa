@@ -396,6 +396,7 @@ function switchTab(requested) {
   });
   if (page === 'orders' && me) loadOrders();
   if (page === 'casino') window.Arcade?.onTab();
+  if (page === 'profile') window.Arcade?.onProfile();
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 $('bottomNav')?.addEventListener('click', event => {
