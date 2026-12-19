@@ -109,7 +109,7 @@ async def get_config():
         mono_on = await monobank.enabled() and (await get_setting(db, "pay_monobank", "false")) == "true"
         stars_on = (await get_setting(db, "pay_stars", "false")) == "true" and bot is not None
         return {
-            "store": "OWERPASS STORE", "currency": config.CURRENCY,
+            "store": "OWERPASS STORE", "currency": config.CURRENCY, "seasonal": config.SEASONAL,
             "reviews_url": "https://t.me/owerpass_repa",
             "crypto_enabled": crypto_on,
             "xrocket_enabled": xrocket_on,
@@ -177,9 +177,14 @@ async def miniapp_casino_play(request: Request):
         raise HTTPException(400, "Ставка должна быть от 5 до 500 ₴.")
     cfg_value = ""
     try:
-        if game == "mines":
+        if game == "dice":
+            threshold = int(data.get("threshold", 47))
+            if not 2 <= threshold <= 98:
+                raise ValueError()
+            cfg_value = str(threshold)
+        elif game == "mines":
             mines = int(data.get("mines", 5)); picks = int(data.get("picks", 1))
-            if not 1 <= mines <= 24 or not 1 <= picks <= 25 - mines:
+            if not 1 <= mines <= 10 or not 1 <= picks <= 25 - mines:
                 raise ValueError()
             cfg_value = f"{mines}:{picks}"
         elif game == "crash":
@@ -212,7 +217,7 @@ async def miniapp_casino_history(request: Request):
     user = await auth_user(request)
     async with SessionLocal() as db:
         rows = (await db.execute(select(CasinoBet).where(CasinoBet.user_id == user["id"])
-                                 .order_by(CasinoBet.id.desc()).limit(15))).scalars().all()
+                                 .order_by(CasinoBet.id.desc()).limit(20))).scalars().all()
     return [{"id": x.id, "game": x.game, "bet": x.bet / 100, "payout": x.payout / 100,
              "created_at": x.created_at.isoformat() if x.created_at else "", "details": x.details}
             for x in rows]

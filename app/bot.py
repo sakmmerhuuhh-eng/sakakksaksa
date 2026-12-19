@@ -46,9 +46,9 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
         # Кнопки клавиатуры не передают initData, поэтому Mini App открываем только inline-кнопками
         await m.answer("✨ Добро пожаловать в <b>OWERPASS STORE</b>!", reply_markup=ReplyKeyboardRemove())
         rows = [[InlineKeyboardButton(text="🛍 Открыть магазин", web_app=WebAppInfo(url=webapp_url))],
-                [InlineKeyboardButton(text="🎰 Казино", callback_data="casino:open")],
-                [InlineKeyboardButton(text="📦 Мои заказы", web_app=WebAppInfo(url=webapp_url + "/#orders")),
-                 InlineKeyboardButton(text="⭐ Отзыв", web_app=WebAppInfo(url=webapp_url + "/#reviews"))]]
+                [InlineKeyboardButton(text="🎰 Казино", web_app=WebAppInfo(url=webapp_url + "?tab=casino"))],
+                [InlineKeyboardButton(text="📦 Мои заказы", web_app=WebAppInfo(url=webapp_url + "?tab=orders")),
+                 InlineKeyboardButton(text="⭐ Отзыв", web_app=WebAppInfo(url=webapp_url + "?tab=reviews"))]]
         if is_admin(m, admin_id):
             rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", web_app=WebAppInfo(url=ADMIN_PANEL_URL))])
         try:
@@ -104,7 +104,7 @@ def make_router(bot: Bot, admin_id: int, channel_id: str, reviews_chat_id: str):
     async def review_help(m: Message):
         webapp_url = (os.getenv("WEBAPP_URL") or "https://sakakksaksa-production-45aa999e.up.railway.app").rstrip("/")
         kb = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="⭐ Написать отзыв", web_app=WebAppInfo(url=webapp_url + "/#reviews"))
+            InlineKeyboardButton(text="⭐ Написать отзыв", web_app=WebAppInfo(url=webapp_url + "?tab=reviews"))
         ]])
         await m.answer("Нажмите кнопку ниже — откроется форма отзыва.", reply_markup=kb)
 

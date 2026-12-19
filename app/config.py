@@ -12,6 +12,7 @@ REVIEWS_CHAT_ID = os.getenv("REVIEWS_CHAT_ID", "@owerpass_repa")
 WEBAPP_URL = os.getenv("WEBAPP_URL", "")
 WEBAPP_AUTH_REQUIRED = _bool(os.getenv("WEBAPP_AUTH_REQUIRED", "true"))
 ADMIN_SECRET = os.getenv("ADMIN_SECRET", "")
+SEASONAL = os.getenv("SEASONAL", "winter").strip().lower()
 
 CURRENCY = os.getenv("CURRENCY", "₴")
 _ISO = {"₴": "UAH", "$": "USD", "€": "EUR", "₽": "RUB", "₸": "KZT"}

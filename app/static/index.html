@@ -4,16 +4,17 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f5f7fa"><title>OWERPASS STORE</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=12">
+  <link rel="stylesheet" href="/static/style.css?v=13">
 </head>
-<body class="app-loading">
+<body class="app-loading season-winter">
+<canvas id="snowCanvas" aria-hidden="true"></canvas>
 <div class="splash" id="splash"><div class="splash-mark"><img src="/static/logo.webp" alt=""></div><b>OWERPASS</b><span>STORE</span><i></i></div>
 <div class="shell">
   <header class="topbar">
     <div class="brand"><img src="/static/logo.webp" alt="OWERPASS"><div><b>OWERPASS</b><span>STORE</span></div></div>
     <div class="top-actions">
       <button class="balance-chip" id="balanceBtn" type="button" aria-label="Пополнить баланс"><span id="balanceValue">—</span><i>+</i></button>
-      <button class="icon-button" id="refresh" type="button" aria-label="Обновить каталог" title="Обновить">↻</button>
+      <button class="icon-button season-toggle" id="seasonToggle" type="button" hidden aria-label="Выключить снег" title="Снег вкл/выкл">❄</button><button class="icon-button" id="refresh" type="button" aria-label="Обновить каталог" title="Обновить">↻</button>
     </div>
   </header>
   <section class="hero" data-view="catalog">
@@ -38,11 +39,11 @@
     <div id="catalog" class="catalog" aria-live="polite"></div>
     <button id="more" class="primary" type="button" hidden>Показать ещё</button>
   </section>
-  <section class="casino-page" data-view="casino" hidden>
+  <section class="casino-page" id="tab-casino" data-view="casino" hidden>
     <div class="casino-hero"><div class="casino-orb orb-one"></div><div class="casino-orb orb-two"></div><div class="eyebrow">OWERPASS · FAIR PLAY</div><h2>Казино <span>без лишнего шума.</span></h2><p>Игры на общем балансе магазина. Правила и вероятности открыты до ставки.</p><div class="casino-wallet"><small>ВАШ БАЛАНС</small><b id="casinoBalance">—</b><i>Общий баланс Owerpass Store</i></div></div>
     <div class="casino-notice">Вероятности фиксированы и одинаковы для всех игроков. Каждый раунд рассчитывается на сервере; после игры доступны seed и hash для проверки.</div>
     <div class="casino-games">
-      <article class="casino-game dice-card"><div class="game-icon">🎲</div><div class="game-meta"><b>Dice</b><span>47% · выплата 2.00x</span></div><div class="game-desc">Бросок кубика · шанс выигрыша 47%</div><button type="button" data-casino-game="dice">Играть <span>→</span></button></article>
+      <article class="casino-game dice-card"><div class="game-icon">🎲</div><div class="game-meta"><b>Dice</b><span>47% · выплата 2.02x</span></div><div class="game-desc">Бросок кубика · шанс выигрыша 47%</div><button type="button" data-casino-game="dice">Играть <span>→</span></button></article>
       <article class="casino-game coin-card"><div class="game-icon">🪙</div><div class="game-meta"><b>Монетка</b><span>50% · выплата 1.94x</span></div><div class="game-desc">Орёл или решка · фиксированная выплата</div><button type="button" data-casino-game="coinflip">Играть <span>→</span></button></article>
       <article class="casino-game mines-card"><div class="game-icon">💣</div><div class="game-meta"><b>Мины</b><span>Поле 5 × 5</span></div><div class="game-desc">Выбери число мин и безопасных клеток</div><button type="button" data-casino-game="mines">Играть <span>→</span></button></article>
       <article class="casino-game crash-card"><div class="game-icon">🚀</div><div class="game-meta"><b>Краш</b><span>Автостоп 1.10x–20x</span></div><div class="game-desc">Укажи множитель автоматической остановки</div><button type="button" data-casino-game="crash">Играть <span>→</span></button></article>
@@ -74,9 +75,9 @@
   <button type="button" data-page="orders" aria-label="Заказы"><span>▤</span><small>Заказы</small></button>
   <button type="button" data-page="reviews" aria-label="Отзывы"><span>★</span><small>Отзывы</small></button>
   <button type="button" data-page="help" aria-label="Помощь"><span>♡</span><small>Помощь</small></button>
-  <button type="button" data-page="casino" aria-label="Казино"><span>🎰</span><small>Казино</small></button>
+  <button type="button" data-page="casino" aria-label="Казино"><span>🎰<i class="season-badge">🎄</i></span><small>Казино</small></button>
 </nav>
 <div id="toast" role="status"></div>
 <div class="modal" id="modal" hidden><div class="modal-card" role="dialog" aria-modal="true"><button class="modal-close" id="modalClose" type="button" aria-label="Закрыть">×</button><div id="modalBody"></div></div></div>
-<script src="/static/app.js?v=12"></script>
+<script src="/static/app.js?v=13"></script>
 </body></html>

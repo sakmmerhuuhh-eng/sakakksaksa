@@ -13,7 +13,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 from sqlalchemy import select, func, desc, update
 
 from .db import (SessionLocal, User, CasinoBet, CasinoBalanceLog, utcnow)
@@ -51,11 +51,13 @@ def calculate(game: str, bet: int, config_value: str, seed: str, client_seed: st
     """Return (win, multiplier_bps, payout_cents, details)."""
     n = fair_int(seed, client_seed, nonce)
     if game == "dice":
+        threshold = max(2, min(98, int(config_value or 47)))
         roll = n % 100 + 1
-        win = roll <= 47
-        mult = 20_000
-        payout = bet * 2 if win else 0
-        return win, mult, min(payout, MAX_PAYOUT), f"Выпало {roll}/100; выигрышный порог — 47."
+        win = roll <= threshold
+        # Публичный RTP 95%; сервер пересчитывает множитель независимо от клиента.
+        mult = 950_000 // threshold
+        payout = (bet * mult) // 10_000 if win else 0
+        return win, mult, min(payout, MAX_PAYOUT), f"Выпало {roll}/100; порог — {threshold}; множитель — {mult/10000:.2f}x."
     if game == "coinflip":
         side = n % 2
         win = side == 0
@@ -153,14 +155,9 @@ class CasinoStates(StatesGroup):
 
 
 def menu_kb():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎲 Dice · 2.00x", callback_data="casino:game:dice"),
-         InlineKeyboardButton(text="🪙 Монетка · 1.94x", callback_data="casino:game:coinflip")],
-        [InlineKeyboardButton(text="💣 Мины 5×5", callback_data="casino:game:mines"),
-         InlineKeyboardButton(text="🚀 Краш", callback_data="casino:game:crash")],
-        [InlineKeyboardButton(text="📜 История", callback_data="casino:history")],
-    ])
-
+    webapp_url = (config.WEBAPP_URL or os.getenv("WEBAPP_URL", "https://sakakksaksa-production-45aa999e.up.railway.app")).rstrip("/")
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text="🎰 Открыть казино", web_app=WebAppInfo(url=webapp_url + "?tab=casino"))]])
 
 def make_casino_router(admin_id: int = 0):
     r = Router(name="casino")
@@ -174,15 +171,21 @@ def make_casino_router(admin_id: int = 0):
     @r.callback_query(F.data == "casino:open")
     async def open_casino(event, state: FSMContext):
         await state.clear()
-        async with SessionLocal() as db:
-            u = await db.get(User, event.from_user.id)
-            bal = int(u.balance_cents or 0) if u else 0
-        body = f"🎰 <b>OWERPASS CASINO</b>\nБаланс магазина: <b>{money(bal)} ₴</b>\n\nВыберите игру. Ставка списывается и результат рассчитывается атомарно."
+        webapp_url = (config.WEBAPP_URL or os.getenv("WEBAPP_URL", "https://sakakksaksa-production-45aa999e.up.railway.app")).rstrip("/")
+        if not webapp_url:
+            if isinstance(event, CallbackQuery):
+                await event.answer("Ссылка Mini App не настроена", show_alert=True)
+            else:
+                await event.answer("Ссылка Mini App не настроена.")
+            return
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text="🎰 Открыть казино", web_app=WebAppInfo(url=webapp_url + "?tab=casino"))]])
+        body = "🎰 Казино открывается в Mini App. Нажмите кнопку ниже."
         if isinstance(event, CallbackQuery):
-            await event.message.edit_text(body, reply_markup=menu_kb())
+            await event.message.edit_text(body, reply_markup=kb)
             await event.answer()
         else:
-            await event.answer(body, reply_markup=menu_kb())
+            await event.answer(body, reply_markup=kb)
 
     @r.callback_query(F.data.startswith("casino:game:"))
     async def choose_game(c: CallbackQuery, state: FSMContext):

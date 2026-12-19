@@ -135,6 +135,7 @@ async function load(append = false) {
     if (!cats.length) {
       const [c, k] = await Promise.all([api('/api/categories'), api('/api/config')]);
       cats = c; cfg = k; currency = k.currency || currency;
+      applySeason(k.seasonal || 'off');
       $('cats').innerHTML = cats.map(x => `<button type="button" data-slug="${x.slug}">${art(x)}<b>${esc(x.title)}</b></button>`).join('');
     }
     $('cats').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.slug === slug));
@@ -279,12 +280,15 @@ $('sendReview').addEventListener('click', async () => {
 load(); loadMe();
 
 
-/* ---------- мобильная навигация ---------- */
-function showPage(page) {
-  const allowed = ['catalog', 'orders', 'reviews', 'help', 'casino'];
-  if (!allowed.includes(page)) page = 'catalog';
+/* ---------- мобильная навигация: DOM является источником вкладок ---------- */
+const TABS = [...document.querySelectorAll('#bottomNav [data-page]')]
+  .map(button => button.dataset.page)
+  .filter(tab => document.querySelector(`[data-view="${tab}"]`));
+function switchTab(requested) {
+  const page = TABS.includes(requested) ? requested : (TABS[0] || 'catalog');
   document.querySelectorAll('[data-view]').forEach(section => {
     section.hidden = section.dataset.view !== page;
+    section.classList.toggle('tab-enter', !section.hidden);
   });
   document.querySelectorAll('#bottomNav [data-page]').forEach(button => {
     const active = button.dataset.page === page;
@@ -292,14 +296,19 @@ function showPage(page) {
     button.setAttribute('aria-current', active ? 'page' : 'false');
   });
   if (page === 'orders' && me) loadOrders();
-  if (page === 'casino') { $('casinoBalance').textContent = money(me?.balance); if (me) loadCasinoHistory(); else loadMe().then(() => loadCasinoHistory()); }
+  if (page === 'casino') {
+    $('casinoBalance').textContent = money(me?.balance);
+    if (me) loadCasinoHistory(); else loadMe().then(() => loadCasinoHistory());
+  }
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 $('bottomNav')?.addEventListener('click', event => {
   const button = event.target.closest('[data-page]');
-  if (button) showPage(button.dataset.page);
+  if (button) switchTab(button.dataset.page);
 });
-showPage(location.hash.slice(1).split('&')[0]);
+const requestedTab = new URLSearchParams(location.search).get('tab') ||
+  new URLSearchParams(location.hash.replace(/^#/, '')).get('tab') || location.hash.slice(1).split('&')[0];
+switchTab(requestedTab);
 tg?.setHeaderColor?.('#080d17'); tg?.setBackgroundColor?.('#080d17'); tg?.setBottomBarColor?.('#080d17');
 tg?.disableVerticalSwipes?.(); tg?.BackButton?.onClick(closeModal);
 tg?.onEvent?.('activated', loadMe);
@@ -322,9 +331,24 @@ async function loadCasinoHistory() {
   } catch (e) { $('casinoHistory').innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; }
 }
 function casinoModal(game) {
-  const extra = game === 'mines' ? `<label class="casino-field">Количество мин<input id="casinoMines" type="number" min="1" max="24" value="5"></label><label class="casino-field">Безопасных клеток<input id="casinoPicks" type="number" min="1" max="20" value="1"></label>` :
-    game === 'crash' ? `<label class="casino-field">Автостоп (1.10–20.00x)<input id="casinoTarget" type="number" min="1.1" max="20" step="0.01" value="2.00"></label>` : '';
-  openModal(`<div class="casino-modal"><div class="casino-modal-icon">${({dice:'🎲',coinflip:'🪙',mines:'💣',crash:'🚀'})[game]}</div><div class="eyebrow">НОВЫЙ РАУНД</div><h3>${esc(casinoNames[game])}</h3><p>${game==='dice'?'47% шанс · выплата 2.00x':game==='coinflip'?'50/50 · выплата 1.94x':game==='mines'?'Поле 5×5 · множитель зависит от числа мин и выборов':'Автостоп от 1.10x до 20.00x'}</p><label class="casino-field">Ставка, ₴<input id="casinoBet" type="number" min="5" max="500" step="0.01" value="5" inputmode="decimal"></label>${extra}<button type="button" class="primary casino-play" id="casinoPlay">Подтвердить ставку <span>→</span></button><small class="casino-legal">Мин. 5 ₴ · макс. 500 ₴ · выплата до 10 000 ₴. Игра использует общий баланс магазина.</small></div>`);
+  const extra = game === 'dice' ? `<label class="casino-field">Порог выигрыша: <b id="diceThresholdValue">47%</b><input id="diceThreshold" type="range" min="2" max="98" value="47"><small id="dicePreview">Предпросмотр множителя: 2.02x</small></label>` :
+    game === 'mines' ? `<label class="casino-field">Количество мин (1–10)<input id="casinoMines" type="number" min="1" max="10" value="5"></label><label class="casino-field">Число безопасных выборов<input id="casinoPicks" type="number" min="1" max="24" value="1"></label>` :
+    game === 'crash' ? `<label class="casino-field">Автостоп (1.10–20.00x)<input id="casinoTarget" type="number" min="1.1" max="20" step="0.01" value="2.00"></label><div class="crash-preview"><svg viewBox="0 0 300 92" role="img" aria-label="Предпросмотр растущей кривой"><path d="M4 84 C65 82 92 74 130 61 S210 28 296 5"/></svg><span>Автоматическая остановка по выбранному множителю</span></div>` : '';
+  const balance = Number(me?.balance || 0);
+  openModal(`<div class="casino-modal"><div class="casino-modal-icon">${({dice:'🎲',coinflip:'🪙',mines:'💣',crash:'🚀'})[game]}</div><div class="eyebrow">НОВЫЙ РАУНД</div><h3>${esc(casinoNames[game])}</h3><p>${game==='dice'?'Порог 2–98% · серверный RTP около 95%':game==='coinflip'?'Орёл или решка · выплата 1.94x':game==='mines'?'Поле 5×5 · от 1 до 10 мин':'Краш · автостоп от 1.10x до 20.00x'}</p><div class="stake-control"><button type="button" id="stakeMinus" aria-label="Уменьшить ставку">−</button><label class="casino-field">Ставка, ₴<input id="casinoBet" type="number" min="5" max="500" step="0.01" value="5" inputmode="decimal"></label><button type="button" id="stakePlus" aria-label="Увеличить ставку">+</button></div><div class="quick stake-quick">${[50,100,500].map(v=>`<button type="button" data-stake="${v}">${v}</button>`).join('')}<button type="button" data-stake="max">MAX</button></div>${extra}<button type="button" class="primary casino-play" id="casinoPlay">Подтвердить ставку <span>→</span></button><small class="casino-legal">Баланс: ${money(balance)} · ставка 5–500 ₴ · максимальная выплата 10 000 ₴.</small>${balance<5?'<button type="button" class="primary" id="casinoTopup">Пополнить баланс</button>':''}</div>`);
+  const betInput = $('casinoBet');
+  $('stakeMinus').onclick = () => { betInput.value = Math.max(5, Number(betInput.value || 5)-5).toFixed(2); };
+  $('stakePlus').onclick = () => { betInput.value = Math.min(500, Number(betInput.value || 5)+5).toFixed(2); };
+  document.querySelectorAll('[data-stake]').forEach(b => b.onclick = () => {
+    const value = b.dataset.stake === 'max' ? Math.min(500, balance) : Number(b.dataset.stake);
+    betInput.value = Math.max(5, value).toFixed(2);
+  });
+  if (game === 'dice') {
+    const slider = $('diceThreshold');
+    const preview = () => { const threshold=Number(slider.value); $('diceThresholdValue').textContent=`${threshold}%`; $('dicePreview').textContent=`Предпросмотр множителя: ${(95/threshold).toFixed(2)}x`; };
+    slider.addEventListener('input', preview); preview();
+  }
+  $('casinoTopup')?.addEventListener('click', openTopup);
   $('casinoPlay').onclick = () => playMiniCasino(game);
 }
 async function playMiniCasino(game) {
@@ -332,19 +356,94 @@ async function playMiniCasino(game) {
   const bet = Number($('casinoBet')?.value);
   if (!Number.isFinite(bet) || bet < 5 || bet > 500) return toast('Ставка должна быть от 5 до 500 ₴.');
   const payload = {game, bet, request_id: crypto.randomUUID()};
+  if (game === 'dice') payload.threshold = Number($('diceThreshold').value);
   if (game === 'mines') { payload.mines = Number($('casinoMines').value); payload.picks = Number($('casinoPicks').value); }
   if (game === 'crash') payload.target = Number($('casinoTarget').value);
-  if (game === 'mines' && (!Number.isInteger(payload.mines) || !Number.isInteger(payload.picks) || payload.mines<1 || payload.mines>24 || payload.picks<1 || payload.picks>25-payload.mines)) return toast('Проверьте число мин и безопасных клеток.');
+  if (game === 'mines' && (!Number.isInteger(payload.mines) || !Number.isInteger(payload.picks) || payload.mines<1 || payload.mines>10 || payload.picks<1 || payload.picks>25-payload.mines)) return toast('Проверьте число мин и безопасных клеток.');
   if (game === 'crash' && (!Number.isFinite(payload.target) || payload.target<1.1 || payload.target>20)) return toast('Автостоп должен быть от 1.10x до 20.00x.');
   casinoBusy = true; const button = $('casinoPlay'); button.disabled = true; button.innerHTML = '<span class="casino-spinner"></span> Рассчитываем…';
   try {
     const result = await api('/api/casino/play', {method:'POST', body:JSON.stringify(payload)});
-    me.balance = result.balance; $('balanceValue').textContent = money(me.balance); $('casinoBalance').textContent = money(me.balance);
+    const rollingIcon = $('modalBody').querySelector('.casino-modal-icon');
+    if (rollingIcon) { rollingIcon.classList.add(game === 'coinflip' ? 'coin-rolling' : 'casino-rolling'); await new Promise(resolve => setTimeout(resolve, 600)); }
+    const previousBalance = Number(me?.balance || 0); me.balance = result.balance;
+    animateCasinoBalance(previousBalance, me.balance);
     const won = result.win;
-    $('modalBody').innerHTML = `<div class="casino-result ${won?'won':'lost'}"><div class="result-burst">${won?'✦':'·'}</div><div class="eyebrow">РАУНД #${result.bet_id}</div><h3>${won?'Вы выиграли!':'В этот раз без выигрыша'}</h3><div class="result-payout">${money(result.payout)}</div><p>${esc(result.details)}</p><div class="result-fair"><small>SERVER SEED</small><code>${esc(result.seed)}</code><small>SHA-256 HASH</small><code>${esc(result.seed_hash)}</code><small>NONCE · ${result.nonce}</small></div><button type="button" class="primary" id="casinoAgain">Ещё раунд</button><button type="button" class="casino-secondary" id="casinoCloseResult">Закрыть</button></div>`;
-    $('casinoAgain').onclick = () => casinoModal(game); $('casinoCloseResult').onclick = closeModal; loadCasinoHistory();
+    $('modalBody').innerHTML = `<div class="casino-result ${won?'won':'lost'}"><div class="result-burst">${won?'✦':'·'}</div><div class="eyebrow">РАУНД #${result.bet_id}</div><h3>${won?'Вы выиграли!':'В этот раз без выигрыша'}</h3><div class="result-payout">${money(result.payout)}</div><p>${esc(result.details)}</p><div class="result-fair"><small>SHA-256 HASH · ЗАФИКСИРОВАН ДО РАУНДА</small><code>${esc(result.seed_hash)}</code><small>SERVER SEED · ОТКРЫТ ПОСЛЕ РАУНДА</small><code>${esc(result.seed)}</code><small>NONCE · ${result.nonce}</small></div><button type="button" class="fair-verify" id="fairVerify">Проверить честность раунда</button><small id="fairStatus" aria-live="polite"></small><button type="button" class="primary" id="casinoAgain">Ещё раунд</button><button type="button" class="casino-secondary" id="casinoCloseResult">Закрыть</button></div>`;
+    $('fairVerify').onclick = async () => { try { const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(result.seed)); const hash=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join(''); $('fairStatus').textContent=hash===result.seed_hash?'✓ Hash совпадает с seed.':'✕ Hash не совпадает.'; } catch (_) { $('fairStatus').textContent='Проверка недоступна в этом браузере.'; } }; $('casinoAgain').onclick = () => casinoModal(game); $('casinoCloseResult').onclick = closeModal; if(won && result.multiplier>=100000) launchCasinoConfetti(); loadCasinoHistory();
   } catch (e) { toast(e.message); button.disabled = false; button.innerHTML = 'Подтвердить ставку <span>→</span>'; }
   finally { casinoBusy = false; }
 }
 document.querySelectorAll('[data-casino-game]').forEach(b => b.addEventListener('click', () => casinoModal(b.dataset.casinoGame)));
 $('casinoHistoryRefresh')?.addEventListener('click', loadCasinoHistory);
+
+
+/* ---------- зимний сезон: лёгкий canvas-снег с паузой в фоне ---------- */
+let snowFrame = 0, snowParticles = [], snowEnabled = true, snowContext = null;
+let snowWidth = 0, snowHeight = 0, snowReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || false;
+function applySeason(season) {
+  const active = season === 'winter';
+  document.body.classList.toggle('season-winter', active);
+  $('seasonToggle')?.toggleAttribute('hidden', !active);
+  if (!active) { stopSnow(); return; }
+  try { snowEnabled = localStorage.getItem('owerpass-snow') !== 'off'; } catch (_) { snowEnabled = true; }
+  updateSnowButton();
+  if (snowEnabled) startSnow(); else stopSnow();
+}
+function updateSnowButton() {
+  const button = $('seasonToggle'); if (!button) return;
+  button.textContent = snowEnabled ? '❄' : '✧';
+  button.setAttribute('aria-label', snowEnabled ? 'Выключить снег' : 'Включить снег');
+  button.classList.toggle('snow-off', !snowEnabled);
+}
+function resizeSnow() {
+  const canvas = $('snowCanvas'); if (!canvas) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  snowWidth = window.innerWidth; snowHeight = window.innerHeight;
+  canvas.width = Math.round(snowWidth*dpr); canvas.height = Math.round(snowHeight*dpr);
+  canvas.style.width = `${snowWidth}px`; canvas.style.height = `${snowHeight}px`;
+  snowContext = canvas.getContext('2d'); snowContext?.setTransform(dpr,0,0,dpr,0,0);
+  if (!snowParticles.length) createSnow();
+}
+function createSnow() {
+  const weak = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
+  const count = snowReduced || weak ? 25 : 70;
+  snowParticles = Array.from({length:count},()=>({x:Math.random()*snowWidth,y:Math.random()*snowHeight,r:1+Math.random()*2.3,v:0.25+Math.random()*0.75,drift:(Math.random()-.5)*.35,a:.25+Math.random()*.5,phase:Math.random()*6.28}));
+}
+function drawSnow(animate=true) {
+  if (!snowContext) return;
+  snowContext.clearRect(0,0,snowWidth,snowHeight);
+  for (const p of snowParticles) {
+    snowContext.beginPath(); snowContext.fillStyle=`rgba(225,242,255,${p.a})`;
+    snowContext.arc(p.x,p.y,p.r,0,Math.PI*2); snowContext.fill();
+    if (animate) { p.y += p.v; p.x += p.drift + Math.sin(p.phase += .008)*.12; if(p.y>snowHeight+5){p.y=-5;p.x=Math.random()*snowWidth;} if(p.x<-5)p.x=snowWidth+5; if(p.x>snowWidth+5)p.x=-5; }
+  }
+}
+function snowTick() { if (!snowEnabled || document.hidden) { snowFrame=0; return; } drawSnow(true); snowFrame=requestAnimationFrame(snowTick); }
+function startSnow() {
+  const canvas=$('snowCanvas'); if(!canvas || !snowEnabled) return;
+  resizeSnow(); if(!snowParticles.length) createSnow();
+  if (snowReduced) { drawSnow(false); return; }
+  if (!snowFrame && !document.hidden) snowFrame=requestAnimationFrame(snowTick);
+}
+function stopSnow() { if(snowFrame) cancelAnimationFrame(snowFrame); snowFrame=0; snowContext?.clearRect(0,0,snowWidth,snowHeight); }
+$('seasonToggle')?.addEventListener('click',()=>{
+  snowEnabled=!snowEnabled; try{localStorage.setItem('owerpass-snow',snowEnabled?'on':'off');}catch(_){}
+  updateSnowButton(); if(snowEnabled)startSnow();else stopSnow();
+});
+window.addEventListener('resize',()=>{if(snowEnabled){resizeSnow();if(snowReduced)drawSnow(false);}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(snowFrame)cancelAnimationFrame(snowFrame);snowFrame=0;}else if(snowEnabled)startSnow();});
+
+function animateCasinoBalance(from, to) {
+  const started=performance.now(), duration=400;
+  function tick(now) { const p=Math.min(1,(now-started)/duration), eased=1-Math.pow(1-p,3), value=from+(to-from)*eased;
+    $('balanceValue').textContent=money(value); $('casinoBalance').textContent=money(value);
+    if(p<1) requestAnimationFrame(tick); }
+  requestAnimationFrame(tick);
+}
+function launchCasinoConfetti() {
+  if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const layer=document.createElement('div'); layer.className='casino-confetti';
+  for(let i=0;i<24;i++){const piece=document.createElement('i');piece.style.setProperty('--x',`${Math.random()*100}%`);piece.style.setProperty('--delay',`${Math.random()*.25}s`);piece.style.setProperty('--spin',`${Math.random()*540-270}deg`);layer.appendChild(piece);}
+  $('modalBody').appendChild(layer); setTimeout(()=>layer.remove(),1500);
+}
