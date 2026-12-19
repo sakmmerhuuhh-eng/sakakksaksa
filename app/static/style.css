@@ -5,6 +5,12 @@
 @media(max-width:360px){.tools{grid-template-columns:1fr}.search-wrap{grid-column:auto}.hero h1{font-size:37px}.hero-stats{gap:14px}}
 
 /* ---- баланс, покупка, модалки ---- */
+.order-right { text-align: right; }
+.order-btns { display: flex; gap: 8px; margin-top: 8px; justify-content: flex-end; }
+.order-code { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.order-code b { font-size: 22px; letter-spacing: .14em; font-variant-numeric: tabular-nums; }
+.order-code small { color: var(--muted, #7d8b9c); }
+.order-help-link { margin-top: 10px; background: none; border: 0; padding: 0; color: var(--muted, #7d8b9c); font-size: 13px; text-decoration: underline; cursor: pointer; }
 .top-actions{display:flex;align-items:center;gap:10px}
 .balance-chip{display:flex;align-items:center;gap:10px;height:44px;padding:0 6px 0 14px;border:1px solid var(--line);border-radius:14px;background:#122035;color:#fff;font-weight:800;font-size:14px;cursor:pointer;white-space:nowrap}
 .balance-chip i{font-style:normal;display:grid;place-items:center;width:30px;height:30px;border-radius:10px;background:linear-gradient(135deg,var(--cyan),var(--blue));color:#06101c;font-size:20px;line-height:1}
