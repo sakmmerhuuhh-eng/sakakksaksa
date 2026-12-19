@@ -37,8 +37,8 @@
 .arc-bet-in button{flex:0 0 50px;width:50px;border:1px solid #2c4468;border-radius:13px;background:#14233b;color:#cfe3f7;font-size:22px}
 .arc-bet-in label{flex:1;min-width:0;display:flex;align-items:center;gap:6px;padding:0 14px;border:1px solid #2c4468;border-radius:13px;background:#0f1b30}
 .arc-bet-in input{flex:1;min-width:0;height:48px;border:0;background:transparent;color:#fff;font-size:20px;font-weight:900;outline:0}
-.arc-chips{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:8px}
-.arc-chips button{padding:9px 0;border:1px solid #27405f;border-radius:10px;background:#112038;color:#9db4d0;font-size:11px;font-weight:800}
+.arc-bet-presets{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:8px}
+.arc-bet-presets button{padding:9px 0;border:1px solid #27405f;border-radius:10px;background:#112038;color:#9db4d0;font-size:11px;font-weight:800}
 .arc-go{width:100%;padding:16px;border:0;border-radius:15px;background:linear-gradient(135deg,#3bb6e8,#2a7de1);color:#fff;font-size:16px;font-weight:900;box-shadow:0 8px 24px #2a7de155;transition:transform .12s,opacity .2s}
 .arc-go:active:not(:disabled){transform:scale(.98)}.arc-go:disabled{opacity:.55}
 .arc-go.alt{background:linear-gradient(135deg,#ffcf5a,#f59e2c);color:#2a1c00;box-shadow:0 8px 24px #f59e2c44}
@@ -126,3 +126,42 @@
 @keyframes arc-boom{0%{transform:scale(1)}30%{transform:scale(1.4) rotate(-6deg)}60%{transform:scale(.9) rotate(5deg)}100%{transform:scale(1)}}
 @keyframes arc-hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-46px)}}
 @media(prefers-reduced-motion:reduce){.arcade,.arc-resbar,.tile,.coin.hop,.arc-bonus.ready,.arc-go.alt,.reel.hit{animation:none!important}.dice-track i,.coin,.strip{transition:none!important}}
+
+
+/* Owerpass visual refresh: illustrated game art, richer motion, store currency */
+.game-icon img{display:block;width:64px;height:64px;object-fit:contain;filter:drop-shadow(0 8px 15px #0007)}
+.arc-title img{width:30px;height:30px;object-fit:contain;vertical-align:middle;margin-right:5px}
+.button-art{width:26px;height:26px;object-fit:contain;vertical-align:middle;margin-right:7px;filter:drop-shadow(0 2px 5px #0005)}
+.arc-go{display:flex;align-items:center;justify-content:center;gap:5px}
+.arc-bet-in .currency-mark{font-size:16px;font-weight:900;color:#7fe3ff}
+.dice-art{display:block;width:94px;height:94px;object-fit:contain;margin:0 auto 4px;filter:drop-shadow(0 12px 20px #0007)}
+.dice-art.dice-roll{animation:dice-roll .6s cubic-bezier(.2,.7,.2,1)}
+@keyframes dice-roll{0%{transform:translateY(0) rotate(0) scale(1)}20%{transform:translateY(-13px) rotate(95deg) scale(1.08)}45%{transform:translateY(3px) rotate(205deg) scale(.95)}70%{transform:translateY(-6px) rotate(310deg) scale(1.04)}100%{transform:translateY(0) rotate(360deg) scale(1)}}
+.coin .face{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.coin .face img{width:88px;height:88px;object-fit:contain;filter:drop-shadow(0 6px 9px #0005)}
+.tile{perspective:500px;transform-style:preserve-3d}
+.tile img{width:72%;height:72%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 4px 7px #0006)}
+.tile.safe,.tile.mine{animation:tile-flip .42s cubic-bezier(.2,.75,.25,1) both}
+@keyframes tile-flip{0%{opacity:.65;transform:rotateY(90deg) scale(.88)}65%{transform:rotateY(-9deg) scale(1.05)}100%{opacity:1;transform:rotateY(0) scale(1)}}
+.tile.boom img{animation:mine-pop .48s ease-out both}
+@keyframes mine-pop{0%{transform:scale(.45) rotate(-20deg)}60%{transform:scale(1.25) rotate(12deg)}100%{transform:scale(1) rotate(0)}}
+.crash-stage canvas{z-index:1}
+.crash-mul,.crash-sub{z-index:2}
+.crash-stage.lose{animation:crash-impact .55s ease-out}
+@keyframes crash-impact{0%,100%{transform:translateX(0);filter:none}20%{transform:translateX(-7px);filter:brightness(1.5) saturate(1.7)}40%{transform:translateX(7px);filter:brightness(1.8)}60%{transform:translateX(-4px);filter:brightness(1.25)}80%{transform:translateX(3px)}}
+.slot-reels .strip img{display:block;width:70px;height:70px;object-fit:contain;margin:auto;filter:drop-shadow(0 4px 7px #0005)}
+.paytable img{display:inline-block;width:24px;height:24px;object-fit:contain;vertical-align:middle;margin:0 1px}
+.casino-wallet b{font-variant-numeric:tabular-nums}
+.arc-resbar{transform-origin:center;animation:arc-result-in .42s cubic-bezier(.18,.8,.2,1) both}
+@keyframes arc-result-in{0%{opacity:0;transform:translateY(9px) scale(.96)}100%{opacity:1;transform:translateY(0) scale(1)}}
+.arc-stage.win{animation:win-pulse .55s ease-out}
+@keyframes win-pulse{0%{box-shadow:0 0 0 #4be3a000}50%{box-shadow:0 0 40px #4be3a066}100%{box-shadow:0 0 34px #4be3a044}}
+@media(max-width:390px){.game-icon img{width:54px;height:54px}.dice-art{width:78px;height:78px}.coin .face img{width:76px;height:76px}.mines-grid{gap:5px}.tile{border-radius:10px}}
+@media(prefers-reduced-motion:reduce){
+  .dice-art.dice-roll,.tile.safe,.tile.mine,.tile.boom img,.arc-stage.win,.arc-stage.lose,.arc-resbar{animation:none!important}
+  .arcade,.casino-game,.game-icon img{transition:opacity .12s!important}
+}
+
+.nav-casino-art{position:relative;display:grid;place-items:center;width:25px;height:24px}
+.nav-casino-art img{width:24px;height:24px;object-fit:contain}
+.nav-casino-art .season-badge{position:absolute;right:-9px;top:-8px;width:14px;height:14px;border-radius:50%;background:#1e7798;padding:2px;box-shadow:0 1px 5px #0008}

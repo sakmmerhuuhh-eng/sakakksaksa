@@ -107,6 +107,12 @@ function waitForBalance(before) {   // после оплаты опрашива�
 }
 $('balanceBtn').onclick = openTopup;
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me) loadMe(); });
+window.addEventListener('owerpass:balance', e => {
+  const next = Number(e.detail?.balance);
+  if (!Number.isFinite(next)) return;
+  if (me) me.balance = next;
+  $('balanceValue').textContent = money(next);
+});
 
 /* ---------- каталог ---------- */
 let cats = [], slug = 'telegram', page = 1, seq = 0, searchTimer;

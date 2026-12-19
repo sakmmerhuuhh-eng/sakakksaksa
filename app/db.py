@@ -72,7 +72,7 @@ class User(Base):
     balance: Mapped[float] = mapped_column(Float, default=0)  # legacy display mirror; canonical value is balance_cents
     balance_cents: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-    # Игровой кошелёк аркады: отдельные фишки, НЕ связаны с балансом магазина и не выводятся/не тратятся в магазине.
+    # Устаревшие поля старого кошелька аркады; текущая аркада использует balance_cents.
     play_cents: Mapped[int] = mapped_column(BigInteger, default=0)
     play_init: Mapped[bool] = mapped_column(Boolean, default=False)
     play_bonus_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -122,7 +122,7 @@ class TopUp(Base):
 
 
 class ArcadeRound(Base):
-    """Раунд аркады на игровые фишки (1 фишка = 100 «копеек» внутри)."""
+    """Раунд аркады; суммы хранятся в копейках основного баланса магазина."""
     __tablename__ = "arcade_rounds"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger, index=True)

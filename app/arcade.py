@@ -1,8 +1,7 @@
-"""Аркада OWERPASS на ИГРОВЫЕ ФИШКИ.
+"""Аркада OWERPASS с использованием основного баланса магазина.
 
-Фишки лежат в отдельном кошельке users.play_cents. Они НЕ связаны с балансом магазина
-(users.balance_cents): их нельзя купить, вывести или потратить в каталоге.
-Внутри все суммы — целые «сотые» фишки (100 = 1 фишка), множители — basis points (10000 = 1.00x).
+Ставки и выплаты используют users.balance_cents — тот же кошелёк, которым
+оплачиваются покупки. Все денежные операции выполняются целыми копейками.
 
 Каждый раунд provably fair: хэш server_seed показывается до игры, seed раскрывается после.
 Результат = HMAC-SHA256(server_seed, "client_seed:nonce:label"). Выбор игрока меняет риск и момент
@@ -25,12 +24,9 @@ from sqlalchemy import or_, select, update, func
 from .db import ArcadeRound, CasinoBet, SessionLocal, User, utcnow
 
 RTP = 0.97                      # теоретический возврат Dice / Mines / Coin / Crash
-START_CHIPS = 1_000_00          # стартовый подарок
-MIN_BET = 10_00
-MAX_BET = 10_000_00
-MAX_PAYOUT = 500_000_00
-BONUS_EVERY = 6 * 3600          # колесо бонусов раз в 6 часов
-WHEEL = [(100, 24), (150, 20), (200, 16), (250, 14), (300, 10), (400, 8), (500, 6), (1000, 2)]  # (фишек, вес)
+MIN_BET = 10_00                  # 10 ₴
+MAX_BET = 10_000_00              # 10 000 ₴
+MAX_PAYOUT = 500_000_00          # 500 000 ₴
 GROWTH = 0.12                   # Crash: множитель = e^(GROWTH * секунды)
 COIN_MAX = 10                   # серия монетки; на 10-й победе выплата автоматически
 SLOTS = [("💎", 1, 120), ("7️⃣", 2, 50), ("🔔", 4, 20), ("🍋", 6, 10), ("🍒", 9, 8), ("❄️", 10, 5)]  # символ, вес, x за 3 в ряд
@@ -81,40 +77,46 @@ def mult_at(t: float) -> int:
     return int(10_000 * math.exp(GROWTH * max(0.0, t)))
 
 
-# ---------------------------------------------------------------- кошелёк
+# ---------------------------------------------------------------- основной баланс магазина
 def _cents(v) -> int:
     try:
         c = int((Decimal(str(v)) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
     except Exception:
         raise HTTPException(400, "Укажите корректную ставку.")
     if not MIN_BET <= c <= MAX_BET:
-        raise HTTPException(400, "Ставка: от 10 до 10 000 фишек.")
+        raise HTTPException(400, "Ставка: от 10 до 10 000 ₴.")
     return c
 
 
 async def _prep(db, uid: int) -> int:
-    """Проверяет профиль и один раз выдаёт стартовые фишки. Возвращает баланс."""
+    """Проверяет профиль; бесплатные игровые средства не начисляются."""
     if not await db.scalar(select(User.user_id).where(User.user_id == uid).with_for_update()):
         raise HTTPException(404, "Профиль не найден. Нажмите /start в боте.")
-    await db.execute(update(User).where(User.user_id == uid, or_(User.play_init == False, User.play_init.is_(None)))  # noqa: E712
-                     .values(play_init=True, play_cents=func.coalesce(User.play_cents, 0) + START_CHIPS))
     return await _bal(db, uid)
 
 
 async def _bal(db, uid: int) -> int:
-    return int(await db.scalar(select(User.play_cents).where(User.user_id == uid)) or 0)
+    return int(await db.scalar(select(User.balance_cents).where(User.user_id == uid)) or 0)
 
 
 async def _debit(db, uid: int, amount: int):
-    res = await db.execute(update(User).where(User.user_id == uid, User.play_cents >= amount)
-                           .values(play_cents=User.play_cents - amount))
+    # Условное UPDATE атомарно защищает от отрицательного баланса при двух запросах.
+    res = await db.execute(
+        update(User).where(User.user_id == uid, User.balance_cents >= amount)
+        .values(balance_cents=User.balance_cents - amount,
+                balance=User.balance - amount / 100)
+    )
     if res.rowcount != 1:
-        raise HTTPException(400, "Недостаточно фишек. Заберите бонус на колесе!")
+        raise HTTPException(400, "Недостаточно средств на балансе магазина. Пополните баланс.")
 
 
 async def _credit(db, uid: int, amount: int):
     if amount > 0:
-        await db.execute(update(User).where(User.user_id == uid).values(play_cents=User.play_cents + amount))
+        await db.execute(
+            update(User).where(User.user_id == uid)
+            .values(balance_cents=User.balance_cents + amount,
+                    balance=User.balance + amount / 100)
+        )
 
 
 async def _guard(db, uid: int):
@@ -152,7 +154,7 @@ async def _finish(db, r: ArcadeRound, payout: int, mult: int, data: dict):
     await _credit(db, r.user_id, payout)
     db.add(CasinoBet(user_id=r.user_id, game=f"play:{r.game}", bet=r.bet, multiplier=int(mult), payout=payout,
                      seed=r.seed, seed_hash=r.seed_hash, client_seed=r.client_seed, nonce=r.nonce,
-                     callback_id=f"arcade:{r.id}", details="Игровые фишки", created_at=utcnow()))
+                     callback_id=f"arcade:{r.id}", details="Баланс магазина", created_at=utcnow()))
 
 
 async def _crash_resolve(db, r: ArcadeRound, now: float):
@@ -164,6 +166,7 @@ async def _crash_resolve(db, r: ArcadeRound, now: float):
         await _finish(db, r, r.bet * auto // 10_000, auto, {**d, "cash": auto})
     elif cur >= crash:                                               # ракета улетела
         await _finish(db, r, 0, 0, {**d, "crashed": True})
+
 
 
 # ---------------------------------------------------------------- представление
@@ -196,7 +199,6 @@ def _view(r: ArcadeRound, bal: int) -> dict:
 
 def _config() -> dict:
     return {"min": MIN_BET / 100, "max": MAX_BET / 100, "rtp": RTP, "growth": GROWTH, "coin_max": COIN_MAX,
-            "wheel": [w for w, _ in WHEEL], "bonus_every": BONUS_EVERY,
             "slots": [{"s": s, "x": x} for s, _, x in SLOTS], "slots_two": SLOT_TWO_CHERRY / 10_000,
             "slots_one": SLOT_ONE_CHERRY / 10_000}
 
@@ -240,36 +242,9 @@ def make_arcade_router(auth_user) -> APIRouter:
                     if a.game == "crash":
                         await _crash_resolve(db, a, time.time())
                 bal = await _bal(db, uid)
-                bonus_at = await db.scalar(select(User.play_bonus_at).where(User.user_id == uid))
                 cur = next((a for a in active if a.state == "active"), None)
-                wait = 0
-                if bonus_at:
-                    wait = max(0, int(BONUS_EVERY - (utcnow() - bonus_at).total_seconds()))
-                return {"balance": bal / 100, "bonus_in": wait, "active": _view(cur, bal) if cur else None,
+                return {"balance": bal / 100, "active": _view(cur, bal) if cur else None,
                         "config": _config()}
-
-    @router.post("/bonus")
-    async def bonus(request: Request):
-        uid = (await auth_user(request))["id"]
-        pick = secrets.randbelow(sum(w for _, w in WHEEL))
-        seg = 0
-        for i, (_, w) in enumerate(WHEEL):
-            if pick < w:
-                seg = i
-                break
-            pick -= w
-        amount = WHEEL[seg][0] * 100
-        now = utcnow()
-        async with SessionLocal() as db:
-            async with db.begin():
-                await _prep(db, uid)
-                res = await db.execute(update(User).where(
-                    User.user_id == uid, or_(User.play_bonus_at.is_(None), User.play_bonus_at <= now - timedelta(seconds=BONUS_EVERY))
-                ).values(play_bonus_at=now, play_cents=User.play_cents + amount))
-                if res.rowcount != 1:
-                    raise HTTPException(429, "Колесо ещё перезаряжается.")
-                return {"segment": seg, "amount": amount / 100, "balance": (await _bal(db, uid)) / 100,
-                        "bonus_in": BONUS_EVERY}
 
     @router.post("/dice")
     async def dice(request: Request):
@@ -332,10 +307,10 @@ def make_arcade_router(auth_user) -> APIRouter:
         if game == "mines":
             try:
                 m = int(data.get("mines"))
-                if not 1 <= m <= 24:
+                if not 1 <= m <= 10:
                     raise ValueError
             except (TypeError, ValueError):
-                raise HTTPException(400, "Мин должно быть от 1 до 24.")
+                raise HTTPException(400, "Мин должно быть от 1 до 10.")
             init = {"m": m, "rev": []}
         elif game == "coin":
             init = {"n": 0, "flips": []}
