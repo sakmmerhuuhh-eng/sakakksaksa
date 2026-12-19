@@ -330,14 +330,7 @@ function minesGame(root, resume) {
 }
 
 /* ---------- Краш ---------- */
-const ROCKET_WORLD = `${skin === 'plane' ? PLANE_WORLD : ROCKET_WORLD}`;
-const PLANE_WORLD = `<div class="crash-world" aria-hidden="true"><i class="plane-sun"></i><i class="plane-cloud c1"></i><i class="plane-cloud c2"></i><i class="plane-cloud c3"></i><i class="plane-run"></i>
-  <div class="crash-plane" id="kRocket"><svg viewBox="0 0 124 64"><path d="M10 32Q12 21 42 19L90 19Q114 23 119 32 114 41 90 43L42 45Q12 43 10 32Z" fill="#ff4d4d" stroke="#fff" stroke-width="2.5"/><path d="M52 32 32 58H62L82 32Z" fill="#d93232"/><path d="M14 30 3 10H24L36 25Z" fill="#c92b2b"/><ellipse cx="90" cy="26" rx="13" ry="7.5" fill="#bfe9ff" stroke="#fff" stroke-width="2"/><rect x="26" y="30" width="62" height="5" fill="#fff" opacity=".85"/><text x="44" y="42" font-size="9" font-weight="800" fill="#fff" font-family="sans-serif">OWR</text><rect x="120" y="20" width="3" height="24" rx="1.5" fill="#e8eef7"/><circle cx="44" cy="52" r="4.5" fill="#222"/><circle cx="76" cy="52" r="4.5" fill="#222"/></svg><i class="plane-trail"></i></div>
-  <div class="crash-explosion-3d" id="kExplosion"><i></i><i></i><i></i><b></b><em></em></div></div>`;
-function crashGame(root, resume, skin = 'rocket') {
-  let round = null, running = false, cashing = false, dead = false, base = {perf: 0, el: 0}, raf = 0, pollId = 0, ended = false;
-  root.innerHTML = `<div class="arc-stage crash-stage skin-${skin}" id="kStage"><canvas id="kCv"></canvas>
-    <div class="crash-world" aria-hidden="true">
+const ROCKET_WORLD = `<div class="crash-world" aria-hidden="true">
       <div class="crash-nebula nebula-a"></div><div class="crash-nebula nebula-b"></div>
       <div class="crash-orbit orbit-a"></div><div class="crash-orbit orbit-b"></div>
       <div class="crash-rocket-3d" id="kRocket">
@@ -347,11 +340,17 @@ function crashGame(root, resume, skin = 'rocket') {
       </div>
       <div class="crash-explosion-3d" id="kExplosion"><i></i><i></i><i></i><b></b><em></em></div>
       <div class="crash-speed-lines"></div>
-    </div>
+    </div>`;
+const PLANE_WORLD = `<div class="crash-world" aria-hidden="true"><div class="crash-plane" id="kRocket"><svg viewBox="0 0 140 76"><path d="M22 36 6 14h20l14 18Z" fill="#c92b2b" stroke="#2a0a0a" stroke-width="2"/><path d="M14 40Q18 28 46 27H100Q128 30 132 40 128 50 100 53H46Q18 52 14 40Z" fill="#e23a2e" stroke="#2a0a0a" stroke-width="2.5"/><rect x="40" y="10" width="68" height="9" rx="4" fill="#ff5a4a" stroke="#2a0a0a" stroke-width="2"/><rect x="36" y="52" width="64" height="9" rx="4" fill="#d93232" stroke="#2a0a0a" stroke-width="2"/><path d="M54 19 52 52M96 19 94 52" stroke="#2a0a0a" stroke-width="2.5"/><circle cx="82" cy="31" r="7" fill="#f3d2b0" stroke="#2a0a0a" stroke-width="2"/><path d="M75 29q7-9 14 0Z" fill="#333"/><rect x="132" y="22" width="4" height="36" rx="2" fill="#d6dde8" class="pl-prop"/><circle cx="58" cy="66" r="6" fill="#222"/><circle cx="92" cy="66" r="6" fill="#222"/><path d="M58 56v10M92 56v10" stroke="#2a0a0a" stroke-width="2.5"/></svg></div><div class="pl-label" id="kLabel">0.00</div><div class="crash-explosion-3d" id="kExplosion"><i></i><i></i><i></i><b></b><em></em></div></div>`;
+function crashGame(root, resume, skin = 'rocket') {
+  let round = null, running = false, cashing = false, dead = false, base = {perf: 0, el: 0}, raf = 0, pollId = 0, ended = false;
+  root.innerHTML = `<div class="arc-stage crash-stage skin-${skin}" id="kStage"><canvas id="kCv"></canvas>
+    ${skin === 'plane' ? PLANE_WORLD : ROCKET_WORLD}
     <div class="crash-mul" id="kMul">1.00×</div><div class="crash-sub" id="kSub">Запусти ракету и забери выигрыш до взрыва</div></div>
-    <div class="crash-hist" id="kHist"></div><div id="kSetup">${betHTML()}<div class="crash-auto"><label><input type="checkbox" id="kAutoOn"> Автовывод на</label><input type="number" id="kAuto" min="1.1" max="1000" step="0.1" value="2"><span>×</span></div><button class="arc-go" id="kGo" type="button">${ico('rocket','button-art')} Запустить</button></div>
+    ${skin === 'plane' ? `<div class="pl-hud"><div class="pl-stat"><small>ВЫСОТА</small><b id="kAlt">0.0m</b></div><div class="pl-stat"><small>ДИСТАНЦИЯ</small><b id="kDist">0.0m</b></div><div class="pl-speed" id="kSpd">${['<path d="M5 12h14M13 6l6 6-6 6"/>','<path d="M3 12h8M8 6l6 6-6 6M12 6l6 6-6 6"/>','<path d="M2 12h6M5 6l6 6-6 6M9 6l6 6-6 6M13 6l6 6-6 6"/>','<path d="M13 2 5 13h6l-1 9 9-12h-6Z"/>'].map(d => `<i><svg viewBox="0 0 24 24">${d}</svg></i>`).join('')}</div></div>` : ''}<div class="crash-hist" id="kHist"></div><div id="kSetup">${betHTML()}<div class="crash-auto"><label><input type="checkbox" id="kAutoOn"> Автовывод на</label><input type="number" id="kAuto" min="1.1" max="1000" step="0.1" value="2"><span>×</span></div><button class="arc-go" id="kGo" type="button">${ico('rocket','button-art')} Запустить</button></div>
     <div id="kPlay" hidden><button class="arc-go alt" id="kCash" type="button">Забрать</button></div><div class="arc-res" id="kRes"></div>`;
   bindBet(root);
+  if (skin === 'plane') { $('kSub').textContent = 'Взлетай и забери выигрыш до ракеты'; $('kGo').innerHTML = `${ico('plane', 'button-art')} Взлёт`; }
   const cv = $('kCv'), cx = cv.getContext('2d'), g = S.cfg.growth;
   const stars = Array.from({length: 46}, () => ({x: Math.random(), y: Math.random() * 270, r: 1 + Math.random() * 1.6, a: .3 + Math.random() * .6, v: .3 + Math.random()}));
   const renderHist = () => { const h = $('kHist'); if (h) h.innerHTML = S.hist.slice(0, 18).map(v => `<span class="${v >= 5 ? 'gold' : v >= 2 ? 'blue' : ''}">x${v.toFixed(2)}</span>`).join(''); };
@@ -359,7 +358,33 @@ function crashGame(root, resume, skin = 'rocket') {
   const colorFor = m => Number(m || 1) >= 5 ? '#f4c978' : '#70e6d0';
   const fit = () => { const d = devicePixelRatio || 1; cv.width = cv.clientWidth * d; cv.height = cv.clientHeight * d; cx.setTransform(d, 0, 0, d, 0, 0); };
   const tNow = () => base.el + (performance.now() - base.perf) / 1000;
+
+  const pl = {clouds: Array.from({length: 9}, (_, i) => ({x: i / 9, y: .55 + (i * 37 % 40) / 100, s: .6 + (i * 53 % 70) / 100, v: 14 + i * 5}))};
+  const PL_TXT = ['+2', '5', '×2', '×3', '×5'];
+  function drawPlane(t, m, boom) {
+    const W = cv.clientWidth, H = cv.clientHeight, px = W * .27, py = H * .5 + (boom ? 0 : Math.sin(t * 2.4) * 7 - Math.min(40, (m - 1) * 8));
+    const sky = cx.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#0b1f9e'); sky.addColorStop(1, '#1d4fe0'); cx.fillStyle = sky; cx.fillRect(0, 0, W, H);
+    pl.clouds.forEach(c => { const span = W * 1.5, x = ((c.x * span - t * c.v * 6) % span + span) % span - W * .25, y = H * c.y, r = 26 * c.s; cx.fillStyle = '#6f9cff55'; [[0, 0, 1], [1.1, .25, .8], [-1.1, .3, .75], [.4, .4, .9]].forEach(([a, b, k]) => { cx.beginPath(); cx.arc(x + a * r, y + b * r, r * k, 0, 7); cx.fill(); }); });
+    for (let k = 0; k < 40; k++) {       // пузырьки с множителями
+      const sx = 300 + k * 230 - t * 120; if (sx < -50) continue; if (sx > W + 50) break;
+      const sy = H * (.14 + (k * 37 % 50) / 100), txt = PL_TXT[k % 5], num = txt[0] !== '+';
+      if (num) { cx.fillStyle = '#0a1f7acc'; cx.strokeStyle = '#7fa6ff'; cx.lineWidth = 2; cx.beginPath(); cx.arc(sx, sy, 19, 0, 7); cx.fill(); cx.stroke(); }
+      cx.fillStyle = num ? '#fff' : '#2effc0'; cx.font = '800 17px sans-serif'; cx.textAlign = 'center'; cx.fillText(txt, sx, sy + 6);
+    }
+    for (let k = 0; k < 30; k++) {       // ракеты-помехи
+      const sx = 520 + k * 410 - t * 230; if (sx < -60) continue; if (sx > W + 60) break;
+      const sy = H * (.12 + (k * 29 % 62) / 100); cx.fillStyle = '#fff'; cx.fillRect(sx, sy - 2, 26, 4); cx.fillStyle = '#ff4d4d'; cx.fillRect(sx - 5, sy - 2, 5, 4); cx.fillStyle = '#ffb347'; cx.fillRect(sx + 26, sy - 1, 9 + Math.random() * 5, 2);
+    }
+    cx.textAlign = 'left';
+    if (!boom) for (let j = 1; j <= 9; j++) { cx.fillStyle = `rgba(15,15,30,${.55 - j * .055})`; cx.beginPath(); cx.arc(px - 40 - j * 13, py + 4 + Math.sin(t * 5 + j) * 3, 5 + j * .9, 0, 7); cx.fill(); }
+    if (rocketEl) { rocketEl.style.left = px + 'px'; rocketEl.style.top = py + 'px'; rocketEl.style.setProperty('--flight-angle', Math.sin(t * 2.4) * -4 + 'deg'); rocketEl.classList.toggle('is-hidden', !!boom); }
+    const lb = $('kLabel'); if (lb) { lb.style.left = px + 'px'; lb.style.top = py - 52 + 'px'; lb.hidden = !!boom; }
+    if (explosionEl) { explosionEl.style.left = px + 'px'; explosionEl.style.top = py + 'px'; explosionEl.classList.toggle('is-active', !!boom); }
+    const alt = $('kAlt'); if (alt) { alt.textContent = (25 + (m - 1) * 85).toFixed(1) + 'm'; $('kDist').textContent = (t * 42).toFixed(1) + 'm'; $('kSpd').querySelectorAll('i').forEach((e, i) => e.classList.toggle('on', i === (m < 1.5 ? 0 : m < 3 ? 1 : m < 10 ? 2 : 3))); }
+  }
   function draw(t, m, boom) {
+    if (cv.width !== Math.round(cv.clientWidth * (devicePixelRatio || 1)) || cv.height !== Math.round(cv.clientHeight * (devicePixelRatio || 1))) fit();
+    if (skin === 'plane') return drawPlane(t, m, boom);
     const W = cv.clientWidth, H = cv.clientHeight, pad = 26;
     const sky = cx.createLinearGradient(0, 0, 0, H); if (skin === 'plane') { sky.addColorStop(0, '#171447'); sky.addColorStop(.55, '#6b2f7a'); sky.addColorStop(1, '#ff9b6b'); } else { sky.addColorStop(0, '#07122a'); sky.addColorStop(1, '#0d2f52'); } cx.fillStyle = sky; cx.fillRect(0, 0, W, H);
     stars.forEach(s => { cx.globalAlpha = s.a; cx.fillStyle = '#fff'; cx.fillRect(s.x * W, (s.y + t * s.v * 18) % H, s.r, s.r); }); cx.globalAlpha = 1;
@@ -383,7 +408,7 @@ function crashGame(root, resume, skin = 'rocket') {
       explosionEl.classList.toggle('is-active', !!boom);
     }
   }
-  const show = (t, m, boom) => { draw(t, m, boom); $('kMul').textContent = m.toFixed(2) + '×'; $('kMul').style.color = boom ? '#ff5d73' : colorFor(m); };
+  const show = (t, m, boom) => { draw(t, m, boom); if (skin === 'plane' && $('kLabel') && round) $('kLabel').textContent = fmt(Math.floor(round.bet * m * 100) / 100) + ' ' + U; $('kMul').textContent = m.toFixed(2) + '×'; $('kMul').style.color = boom ? '#ff5d73' : colorFor(m); };
   function loop() {
     if (!running || dead || document.hidden) return;
     const t = tNow(), m = Math.exp(g * t); if (reduced) { $('kMul').textContent = m.toFixed(2) + '×'; $('kMul').style.color = '#22d3a6'; } else show(t, m);
@@ -392,7 +417,7 @@ function crashGame(root, resume, skin = 'rocket') {
   function begin(v) {
     round = v; ended = false; cashing = false; running = true; base = {perf: performance.now(), el: v.elapsed};
     $('kSetup').hidden = true; $('kPlay').hidden = false; $('kCash').disabled = false; $('kRes').innerHTML = ''; $('kStage').className = 'arc-stage crash-stage skin-' + skin + '';
-    $('kSub').textContent = v.auto ? `Автовывод на ${v.auto.toFixed(2)}×` : 'Жми «Забрать» пока ракета летит!';
+    $('kSub').textContent = v.auto ? `Автовывод на ${v.auto.toFixed(2)}×` : (skin === 'plane' ? 'Жми «Забрать» пока самолёт в воздухе!' : 'Жми «Забрать» пока ракета летит!');
     $('kRocket')?.classList.remove('is-hidden'); $('kExplosion')?.classList.remove('is-active');
     loop(); clearInterval(pollId); pollId = setInterval(poll, 320);
   }
@@ -410,9 +435,9 @@ function crashGame(root, resume, skin = 'rocket') {
       if (!reduced) { const from = performance.now(), dur = Math.max(500, Math.min(2800, (crashT - ct) * 1000));
         await new Promise(done => { const st = now => { if (dead) return done(); const p = Math.min(1, (now - from) / dur), t = ct + (crashT - ct) * p; show(t, Math.exp(g * t)); p < 1 ? requestAnimationFrame(st) : done(); }; requestAnimationFrame(st); });
       }
-      if (dead) return; show(crashT, r.crash, true); $('kSub').textContent = `Ракета улетела на ×${r.crash.toFixed(2)}`;
+      if (dead) return; show(crashT, r.crash, true); $('kSub').textContent = (skin === 'plane' ? `Самолёт улетел на ×${r.crash.toFixed(2)}` : `Ракета улетела на ×${r.crash.toFixed(2)}`);
     } else {
-      show(crashT, r.crash, true); sfx.boom(); hap('heavy'); $('kStage').className = 'arc-stage crash-stage skin-' + skin + ' lose shake'; $('kSub').textContent = `Взрыв на ×${r.crash.toFixed(2)}`;
+      show(crashT, r.crash, true); sfx.boom(); hap('heavy'); $('kStage').className = 'arc-stage crash-stage skin-' + skin + ' lose shake'; $('kSub').textContent = (skin === 'plane' ? `Сбит ракетой на ×${r.crash.toFixed(2)}` : `Взрыв на ×${r.crash.toFixed(2)}`);
       $('kRes').innerHTML = resultHTML(r); finalFx(r);
     }
   }
@@ -477,14 +502,29 @@ function slotsGame(root) {
 }
 
 /* ---------- подарки (NFT, живут только в боте) ---------- */
+const GA = {
+  bear: '<circle cx="18" cy="18" r="9"/><circle cx="46" cy="18" r="9"/><circle cx="32" cy="35" r="21"/><ellipse cx="32" cy="42" rx="9" ry="7" fill="#fff" fill-opacity=".55" stroke="none"/><circle cx="25" cy="31" r="2.6" fill="#222" stroke="none"/><circle cx="39" cy="31" r="2.6" fill="#222" stroke="none"/><circle cx="32" cy="39" r="2.6" fill="#222" stroke="none"/>',
+  heart: '<path d="M32 57C6 38 5 19 19 13c7-2 11 1 13 7 2-6 6-9 13-7 14 6 13 25-13 44Z"/><path d="M18 22q3-5 8-4" fill="none" stroke-width="3"/>',
+  rose: '<path d="M32 30v28M32 46q-12-2-14-10 10 0 14 10Z"/><circle cx="32" cy="22" r="15"/><path d="M32 22q-7-1-7-7M32 22q8 0 8-7M32 22q-3 8-9 6" fill="none" stroke-width="2.5"/>',
+  box: '<rect x="11" y="28" width="42" height="28" rx="3"/><rect x="7" y="19" width="50" height="11" rx="3"/><rect x="28" y="19" width="8" height="37" fill="#fff" fill-opacity=".7"/><path d="M32 19C20 4 8 14 22 19ZM32 19C44 4 56 14 42 19Z"/>',
+  cake: '<rect x="8" y="40" width="48" height="16" rx="4"/><rect x="15" y="26" width="34" height="14" rx="4"/><path d="M15 31q5 6 9 0t9 0 8 0 8 0" fill="none" stroke-width="3"/><rect x="29.5" y="14" width="5" height="12" fill="#fff" fill-opacity=".8"/><path d="M32 6q-5 5 0 8 5-3 0-8Z" fill="#ffd24d"/>',
+  champ: '<rect x="27" y="6" width="10" height="20" rx="2"/><path d="M27 24h10l9 12v20H18V36Z"/><rect x="22" y="40" width="20" height="10" fill="#fff" fill-opacity=".75" stroke="none"/>',
+  rocket: '<path d="M32 4Q48 16 44 40H20Q16 16 32 4Z"/><circle cx="32" cy="24" r="6" fill="#173d69"/><path d="M20 36 8 52l14-4ZM44 36l12 16-14-4Z" fill="#ff7b50"/><path d="M26 44q6 16 12 0Z" fill="#ffd24d" stroke="none"/>',
+  cup: '<path d="M17 8h30v18Q47 40 32 42 17 40 17 26Z"/><path d="M17 12H8q0 14 11 16M47 12h9q0 14-11 16" fill="none" stroke-width="3.5"/><rect x="28" y="42" width="8" height="10"/><rect x="18" y="52" width="28" height="7" rx="2"/>',
+  ring: '<circle cx="32" cy="42" r="14" fill="none" stroke="var(--c)" stroke-width="7"/><path d="M32 6 43 16 32 28 21 16Z" fill="#fff" fill-opacity=".85"/>',
+  gem: '<path d="M16 8H48L60 24 32 58 4 24Z"/><path d="M16 8 32 58 4 24M48 8 32 58 60 24M4 24H60" fill="none" stroke-width="2.4"/>',
+  dragon: '<path d="M10 14 22 24Q32 20 42 24L54 14 50 32Q56 44 44 54H20Q8 44 14 32Z"/><circle cx="24" cy="34" r="3.4" fill="#fff" stroke="none"/><circle cx="40" cy="34" r="3.4" fill="#fff" stroke="none"/><circle cx="24" cy="34" r="1.5" fill="#222" stroke="none"/><circle cx="40" cy="34" r="1.5" fill="#222" stroke="none"/><path d="M27 46h10" fill="none" stroke-width="3"/>',
+  crown: '<path d="M7 50 11 17 23 31 32 10 41 31 53 17 57 50Z"/><rect x="7" y="50" width="50" height="8" rx="2"/><circle cx="32" cy="38" r="4" fill="#fff" stroke="none"/>'
+};
+const giftArt = k => `<svg class="gt-svg" viewBox="0 0 64 64" aria-hidden="true"><g fill="var(--c)" stroke="#fff" stroke-opacity=".8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">${GA[k] || ''}</g></svg>`;
 const GM = () => Object.fromEntries(S.cfg.gifts.map(g => [g.key, g]));
-const gTile = (g, attrs = '', cls = '') => `<button type="button" class="gift-tile ${cls}" style="--c:${g.color}" ${attrs}><span class="gt-art">${g.emoji}</span><b>${esc(g.name)}</b><small>${fmt(g.price)} ${U}</small></button>`;
+const gTile = (g, attrs = '', cls = '') => `<button type="button" class="gift-tile ${cls}" style="--c:${g.color}" ${attrs}><span class="gt-art">${giftArt(g.key)}</span><b>${esc(g.name)}</b><small>${fmt(g.price)} ${U}</small></button>`;
 function giftPanel(el, inv, done) {
   const M = GM();
   el.innerHTML = `<h4 class="gp-h">Мои подарки <span>${inv.length}</span></h4>` + (inv.length
-    ? `<div class="gift-grid">${inv.map(it => { const g = {...M[it.key], ...it}; return `<div class="gift-own" style="--c:${g.color}"><span class="gt-art">${g.emoji}</span><b>${esc(g.name)}</b><em>#${it.num}</em><button type="button" data-sell="${it.id}">Продать ${fmt(it.price * S.cfg.sell)} ${U}</button></div>`; }).join('')}</div>`
+    ? `<div class="gift-grid">${inv.map(it => { const g = {...M[it.key], ...it}; return `<div class="gift-own" style="--c:${g.color}"><span class="gt-art">${giftArt(g.key)}</span><b>${esc(g.name)}</b><em>#${it.num}</em><button type="button" data-sell="${it.id}">Продать ${fmt(it.price * S.cfg.sell)} ${U}</button></div>`; }).join('')}</div>`
     : `<div class="casino-empty">Пока пусто — купи подарок или выиграй его в апгрейдере.</div>`)
-    + `<h4 class="gp-h">Магазин подарков</h4><div class="gift-grid">${S.cfg.gifts.map(g => `<div class="gift-own" style="--c:${g.color}"><span class="gt-art">${g.emoji}</span><b>${esc(g.name)}</b><button type="button" data-buy="${g.key}">${fmt(g.price)} ${U}</button></div>`).join('')}</div>`;
+    + `<h4 class="gp-h">Магазин подарков</h4><div class="gift-grid">${S.cfg.gifts.map(g => `<div class="gift-own" style="--c:${g.color}"><span class="gt-art">${giftArt(g.key)}</span><b>${esc(g.name)}</b><button type="button" data-buy="${g.key}">${fmt(g.price)} ${U}</button></div>`).join('')}</div>`;
   el.onclick = async e => {
     const b = e.target.closest('[data-sell],[data-buy]'); if (!b || b.disabled) return; b.disabled = true;
     try {
@@ -520,8 +560,8 @@ function upgraderGame(root) {
     setArc(p); $('upPct').textContent = ok ? p.toFixed(2) + '%' : '—';
     $('upLbl').textContent = !t ? 'выбери цель' : ok ? (p >= 50 ? 'высокий шанс' : p >= 20 ? 'средний шанс' : 'риск') : 'цель дороже ставки';
     $('upPct').style.color = p >= 50 ? '#7dffc4' : p >= 20 ? '#f8d477' : '#ff9aa9';
-    $('upFrom').innerHTML = gift ? gTile({...M[gift.key], price: gift.price}) : `<div class="up-bal"><span>💰</span><b>${fmt(sv)} ${U}</b><small>с баланса</small></div>`;
-    $('upTo').innerHTML = t ? gTile(t) : '<div class="up-bal"><span>❔</span><small>цель</small></div>';
+    $('upFrom').innerHTML = gift ? gTile({...M[gift.key], price: gift.price}) : `<div class="up-bal"><span>${ico('coin-head')}</span><b>${fmt(sv)} ${U}</b><small>с баланса</small></div>`;
+    $('upTo').innerHTML = t ? gTile(t) : '<div class="up-bal"><span>?</span><small>цель</small></div>';
     $('upTargets').innerHTML = S.cfg.gifts.map(g => gTile(g, `data-target="${g.key}"`, (g.price <= sv ? 'dim ' : '') + (g.key === target ? 'sel' : ''))).join('');
     $('upGo').disabled = !ok || busy;
   }
@@ -549,7 +589,7 @@ function upgraderGame(root) {
     await sleep(reduced ? 100 : 4200); if (dead) return;
     setBalance(r.balance, r.win); inv = r.inv; gift = null; busy = false;
     const t = M[rs.target];
-    $('upRes').innerHTML = `<div class="arc-result ${r.win ? 'win' : 'lose'}"><div class="up-got">${r.win ? `<span class="gt-art" style="--c:${t.color}">${t.emoji}</span>` : '💥'}</div><b>${r.win ? `Апгрейд удался: ${esc(t.name)}` : 'Не повезло — ставка сгорела'}</b><small>Выпало ${rs.roll.toFixed(2)} · шанс ${rs.chance.toFixed(2)}%</small><div class="up-ver"><button type="button" data-verify="${r.seed}|${r.hash}">Проверить честность</button> <span class="vstat"></span></div></div>`;
+    $('upRes').innerHTML = `<div class="arc-result ${r.win ? 'win' : 'lose'}"><div class="up-got">${r.win ? `<span class="gt-art" style="--c:${t.color}">${giftArt(t.key)}</span>` : ico('explosion')}</div><b>${r.win ? `Апгрейд удался: ${esc(t.name)}` : 'Не повезло — ставка сгорела'}</b><small>Выпало ${rs.roll.toFixed(2)} · шанс ${rs.chance.toFixed(2)}%</small><div class="up-ver"><button type="button" data-verify="${r.seed}|${r.hash}">Проверить честность</button> <span class="vstat"></span></div></div>`;
     r.win ? (sfx.win(5), hap('ok')) : (sfx.lose(), hap('bad'));
     stakePanel(); paint();
   }
@@ -566,7 +606,7 @@ function fishGame(root) {
   const fishSvg = c => `<svg viewBox="0 0 120 80"><path d="M8 40Q40-2 92 30L116 8 108 40 116 72 92 50Q40 82 8 40Z" fill="${c}" stroke="#fff8" stroke-width="3"/><circle cx="30" cy="34" r="5" fill="#fff"/><circle cx="29" cy="34" r="2.4" fill="#111"/><path d="M50 22Q60 40 50 58" stroke="#fff6" stroke-width="3" fill="none"/></svg>`;
   root.innerHTML = `<div class="arc-stage fish-stage" id="fStage"><svg class="fish-scene" viewBox="0 0 360 210" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="fSky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#27507f"/><stop offset="1" stop-color="#b9d6ef"/></linearGradient></defs><rect width="360" height="210" fill="url(#fSky)"/><path d="M0 120Q60 98 120 116T250 108T360 118V210H0Z" fill="#dff0fb"/><rect x="40" y="92" width="52" height="34" fill="#7a5a43"/><path d="M34 94L66 74 98 94Z" fill="#e8f4ff"/><rect x="56" y="104" width="12" height="22" fill="#3b2a20"/><path d="M0 140Q180 126 360 140V210H0Z" fill="#f4fbff"/><ellipse cx="205" cy="168" rx="46" ry="11" fill="#0d2640"/><g id="fRod" style="transform-origin:150px 150px"><circle cx="148" cy="130" r="8" fill="#243a55"/><rect x="141" y="136" width="14" height="22" rx="4" fill="#d94b3d"/><path d="M152 138Q190 80 232 90" stroke="#5a3a22" stroke-width="3" fill="none"/><path id="fLine" d="M232 90L232 160" stroke="#fff" stroke-width="1.2"/></g></svg><i class="fish-snow"></i><div class="fish-pop" id="fPop"></div><div class="fish-badge" id="fBadge">?×</div><div class="crash-sub" id="fSub">Закинь удочку и вытяни рыбку</div></div>
     <div class="fish-pay">${S.cfg.fish.slice(1).map((f, i) => `<span style="--c:${COL[i + 1]}">${fishSvg(COL[i + 1])}<b>×${f.x}</b></span>`).join('')}</div>
-    ${betHTML()}<button class="arc-go" id="fGo" type="button">🎣 Закинуть</button><div class="arc-res" id="fRes"></div>`;
+    ${betHTML()}<button class="arc-go" id="fGo" type="button">${ico('fish','button-art')} Закинуть</button><div class="arc-res" id="fRes"></div>`;
   bindBet(root);
   async function cast() {
     if (busy) return; let bet; try { bet = getBet(); } catch (e) { return toast(e.message); }
@@ -575,7 +615,7 @@ function fishGame(root) {
     const st = $('fStage'); st.classList.remove('bite', 'win', 'lose'); void st.offsetWidth; st.classList.add('cast'); $('fSub').textContent = 'Клюёт…';
     await sleep(reduced ? 200 : 1500); if (dead) return;
     const x = r.result.x; st.classList.remove('cast'); st.classList.add('bite');
-    $('fPop').innerHTML = x ? fishSvg(COL[r.result.fish]) : '<span class="fish-boot">🥾</span>'; $('fPop').className = 'fish-pop jump';
+    $('fPop').innerHTML = x ? fishSvg(COL[r.result.fish]) : '<span class="fish-boot">пусто</span>'; $('fPop').className = 'fish-pop jump';
     $('fBadge').textContent = x ? `${x}×` : '0×'; $('fBadge').classList.add(x ? 'hit' : 'miss'); $('fSub').textContent = x ? `Поймал на ×${x}!` : 'Сорвалась… только ботинок';
     setBalance(r.balance, r.win); st.classList.add(x ? 'win' : 'lose'); x ? (sfx.win(x), hap('ok')) : (sfx.lose(), hap('bad'));
     $('fRes').innerHTML = resultHTML(r); finalFx(r); busy = false; $('fGo').disabled = false;
@@ -595,7 +635,7 @@ async function loadProfile() {
     box.innerHTML = `<div class="pf-head"><div class="pf-ava">${ava}</div><div><h2>${esc(p.name || 'Игрок')}</h2><small>${p.username ? '@' + esc(p.username) + ' · ' : ''}ID ${p.id}</small></div></div>
       <div class="pf-bal"><small>БАЛАНС</small><b>${fmt(p.balance)} ${U}</b></div>
       <div class="pf-stats"><div><b>${p.rounds}</b><small>раундов</small></div><div><b>${fmt(p.wagered)}</b><small>поставлено</small></div><div><b>${p.inv.length}</b><small>подарков</small></div></div>
-      <div class="pf-gifts" id="pfGifts"></div><button class="arc-go" type="button" data-arc="upgrade">⏫ В апгрейдер</button>`;
+      <div class="pf-gifts" id="pfGifts"></div><button class="arc-go" type="button" data-arc="upgrade">${ico('upgrade','button-art')} В апгрейдер</button>`;
     setBalance(p.balance, false);
     const draw = inv => { giftPanel($('pfGifts'), inv, draw); box.querySelector('.pf-stats div:last-child b').textContent = inv.length; };
     draw(p.inv);
@@ -608,10 +648,10 @@ const GAMES = {
   coin: {ico: ico('coin-head'), name: 'Монетка', tag: 'серия', desc: 'Угадывай подряд. Забрать или рискнуть — решаешь ты', mod: coinGame},
   mines: {ico: ico('mine'), name: 'Мины', tag: 'поле 5×5', desc: 'Открывай клетки и вовремя забирай выигрыш', mod: minesGame},
   crash: {ico: ico('rocket'), name: 'Ракета', tag: 'до ×1000', desc: 'Ракета растёт — успей нажать «Забрать»', mod: (r, res) => crashGame(r, res, res ? (localStorage.getItem('arc_skin') || 'rocket') : 'rocket')},
-  plane: {ico: '<span class="emo">✈️</span>', name: 'Самолётик', tag: 'до ×1000', desc: 'Взлетай над закатом и сойди с рейса вовремя', mod: (r, res) => { try { localStorage.setItem('arc_skin', 'plane'); } catch (_) {} return crashGame(r, res, 'plane'); }},
-  fish: {ico: '<span class="emo">🎣</span>', name: 'Ледяная рыбалка', tag: 'до ×50', desc: 'Закинь удочку — вытяни рыбку с множителем', mod: fishGame},
-  upgrade: {ico: '<span class="emo">⏫</span>', name: 'Апгрейдер', tag: 'подарки', desc: 'Баланс или NFT-подарок → подарок дороже', mod: upgraderGame},
-  gifts: {ico: '<span class="emo">🎁</span>', name: 'Подарки', tag: 'NFT', desc: 'Купить, продать и собрать коллекцию', mod: giftsGame},
+  plane: {ico: ico('plane'), name: 'Самолётик', tag: 'до ×1000', desc: 'Взлетай над закатом и сойди с рейса вовремя', mod: (r, res) => { try { localStorage.setItem('arc_skin', 'plane'); } catch (_) {} return crashGame(r, res, 'plane'); }},
+  fish: {ico: ico('fish'), name: 'Ледяная рыбалка', tag: 'до ×50', desc: 'Закинь удочку — вытяни рыбку с множителем', mod: fishGame},
+  upgrade: {ico: ico('upgrade'), name: 'Апгрейдер', tag: 'подарки', desc: 'Баланс или NFT-подарок → подарок дороже', mod: upgraderGame},
+  gifts: {ico: ico('gift'), name: 'Подарки', tag: 'NFT', desc: 'Купить, продать и собрать коллекцию', mod: giftsGame},
   slots: {ico: ico('seven'), name: 'Слоты', tag: 'до ×120', desc: 'Барабаны и комбинации', mod: slotsGame}
 };
 function renderLobby() {

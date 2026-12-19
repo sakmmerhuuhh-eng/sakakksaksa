@@ -349,22 +349,24 @@
 /* ===== v19: новые режимы ===== */
 .bottom-nav{grid-template-columns:repeat(6,1fr)!important}
 .bottom-nav button small{font-size:9.5px}
-.emo{font-size:38px;line-height:1;filter:drop-shadow(0 4px 8px #0008)}
+
 /* история множителей */
 .crash-hist{display:flex;gap:7px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}
 .crash-hist span{flex:none;padding:8px 13px;border-radius:99px;background:#1b2330;color:#cfd8e6;font-weight:800;font-size:14px}
 .crash-hist span.blue{background:#2563eb;color:#fff}.crash-hist span.gold{background:#fff;color:#111}
 /* самолётик */
-.skin-plane{background:linear-gradient(#171447,#6b2f7a 55%,#ff9b6b)!important}
+.skin-plane{height:330px!important;background:#0b1f9e!important;border-color:#2c4fd0!important}
 .skin-plane .crash-world{perspective:none}
-.plane-sun{position:absolute;right:16%;bottom:-26px;width:90px;height:90px;border-radius:50%;background:radial-gradient(circle,#fff6c4,#ffc477 70%);box-shadow:0 0 60px #ffb36a}
-.plane-cloud{position:absolute;height:20px;border-radius:20px;background:#d89ac8aa;filter:blur(1px);animation:pl-cloud 16s linear infinite}
-.plane-cloud.c1{width:90px;top:22%;left:100%}.plane-cloud.c2{width:60px;top:46%;left:100%;animation-duration:11s}.plane-cloud.c3{width:120px;top:64%;left:100%;animation-duration:22s}
-@keyframes pl-cloud{to{transform:translateX(-560px)}}
-.plane-run{position:absolute;left:0;right:0;bottom:0;height:16px;background:#2c2a66;border-top:2px solid #5a58a8}
-.crash-plane{position:absolute;left:8%;top:90%;width:96px;z-index:4;transform:translate(-50%,-50%) rotate(var(--flight-angle,0deg));filter:drop-shadow(0 8px 10px #0007);transition:opacity .12s}
+.crash-plane{position:absolute;left:27%;top:50%;width:112px;z-index:4;transform:translate(-50%,-50%) rotate(var(--flight-angle,0deg));filter:drop-shadow(0 8px 10px #0006);transition:opacity .12s}
 .crash-plane svg{width:100%;display:block}.crash-plane.is-hidden{opacity:0}
-.plane-trail{position:absolute;right:98%;top:42%;width:70px;height:6px;border-radius:6px;background:linear-gradient(90deg,#fff0,#fff9)}
+.pl-prop{animation:pl-prop .08s linear infinite alternate;transform-origin:134px 40px}@keyframes pl-prop{to{transform:scaleY(.35)}}
+.pl-label{position:absolute;z-index:5;transform:translateX(-50%);padding:2px 8px;font:800 15px/1.2 sans-serif;color:#ffd24d;text-shadow:0 2px 4px #000a;white-space:nowrap}
+.skin-plane .crash-mul{position:absolute;top:10px;left:0;right:0;font-size:34px}.skin-plane .crash-sub{position:absolute;bottom:10px;left:0;right:0;opacity:.8}
+.pl-hud{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:-4px 0 12px;padding:10px 14px;border-radius:99px;background:#0c1a6b;border:1px solid #2c4fd0}
+.pl-stat small{display:block;font-size:10px;letter-spacing:.08em;color:#9db8ff}.pl-stat b{font-size:16px;color:#fff;font-variant-numeric:tabular-nums}.pl-stat{min-width:78px}
+.pl-speed{display:flex;gap:4px;margin-left:auto;padding:4px;border-radius:99px;background:#091454}
+.pl-speed i{display:grid;place-items:center;width:34px;height:30px;border-radius:99px;color:#8fa8e6}.pl-speed i.on{background:#e8eefc;color:#0c1a6b}
+.pl-speed svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 /* рыбалка */
 .fish-stage{padding:0;height:260px;background:#27507f;border-color:#3b6ea0}
 .fish-scene{position:absolute;inset:0;width:100%;height:100%}
@@ -405,3 +407,15 @@
 .pf-bal{padding:16px;border-radius:18px;background:linear-gradient(135deg,#1c2f55,#2a1f55);margin-bottom:10px}.pf-bal small{color:#aab8d4;letter-spacing:.1em}.pf-bal b{display:block;font-size:30px}
 .pf-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}.pf-stats div{padding:12px 6px;border-radius:14px;background:#141b27;text-align:center}.pf-stats b{display:block;font-size:17px}.pf-stats small{color:#8fa2ba;font-size:11px}
 .profile-page{padding-bottom:110px}
+
+/* единый стиль иконок */
+#bottomNav.bottom-nav{grid-template-columns:repeat(6,minmax(0,1fr))!important}
+#bottomNav.bottom-nav button span.nav-ico{display:grid!important;place-items:center;height:22px}
+.nav-ico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.gt-art{display:grid;place-items:center}.gt-svg{width:46px;height:46px;filter:drop-shadow(0 0 8px var(--c))}
+.gift-tile .gt-svg{width:40px;height:40px}.up-got .gt-svg{width:64px;height:64px}.up-got .arc-icon-svg{width:64px;height:64px}
+.up-bal span .arc-icon-svg{width:34px;height:34px}.up-bal span{font-size:24px;font-weight:800}
+.fish-boot{font:700 14px sans-serif;color:#cfe}.fish-stage .fish-pop svg{width:100%}
+.game-icon .arc-icon-svg{width:100%;height:100%}
+.skin-plane .crash-mul{position:absolute!important;top:12px!important;left:0;right:0}.skin-plane .crash-sub{position:absolute!important;bottom:12px!important;left:0;right:0;z-index:3}
+.skin-plane #kCv{position:absolute;inset:0;width:100%!important;height:100%!important}
