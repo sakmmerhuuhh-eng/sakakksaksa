@@ -303,3 +303,31 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @keyframes casino-enter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}@keyframes casino-card-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}@keyframes casino-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}@keyframes casino-spin{to{transform:rotate(360deg)}}@keyframes casino-pop{0%{opacity:0;transform:scale(.5)}75%{transform:scale(1.15)}100%{opacity:1;transform:scale(1)}}
 @media(max-width:420px){.casino-hero{padding:22px 17px}.casino-hero h2{font-size:29px}.casino-hero h2 span{font-size:20px}.casino-games{gap:9px}.casino-game{padding:12px;min-height:166px}.game-meta{align-items:flex-start;flex-direction:column;gap:3px}.game-desc{font-size:9px}.bottom-nav button{font-size:8px}.bottom-nav button span{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.casino-page,.casino-game,.casino-orb,.casino-modal-icon,.result-burst,.casino-spinner{animation:none!important;transition:none!important}}
+
+
+/* v12 FIX: пять постоянных вкладок Mini App в одной строке.
+   Этот блок намеренно последний, чтобы перебить все старые 4-колоночные правила. */
+#bottomNav.bottom-nav{
+  display:grid!important;
+  grid-template-columns:repeat(5,minmax(0,1fr))!important;
+  width:min(640px,calc(100% - 12px))!important;
+  min-width:0!important;
+  gap:3px!important;
+  padding:6px!important;
+  overflow:visible!important;
+}
+#bottomNav.bottom-nav button{
+  display:flex!important; flex-direction:column!important; align-items:center!important;
+  justify-content:center!important; gap:2px!important; min-width:0!important;
+  width:100%!important; padding:5px 1px!important; white-space:nowrap!important;
+  font-size:9px!important; line-height:1.15!important;
+}
+#bottomNav.bottom-nav button span{display:block!important;font-size:18px!important;line-height:1.1!important}
+#bottomNav.bottom-nav button small{display:block!important;font-size:9px!important;font-weight:750!important;line-height:1.15!important}
+#bottomNav.bottom-nav button.active{background:#edf6f5!important;color:#287f83!important}
+@media(max-width:380px){
+  #bottomNav.bottom-nav{width:calc(100% - 8px)!important;gap:1px!important;padding:5px!important}
+  #bottomNav.bottom-nav button{font-size:8px!important;padding:5px 0!important}
+  #bottomNav.bottom-nav button small{font-size:8px!important}
+  #bottomNav.bottom-nav button span{font-size:16px!important}
+}

@@ -292,7 +292,7 @@ function showPage(page) {
     button.setAttribute('aria-current', active ? 'page' : 'false');
   });
   if (page === 'orders' && me) loadOrders();
-  if (page === 'casino') { $('casinoBalance').textContent = money(me?.balance); loadCasinoHistory(); }
+  if (page === 'casino') { $('casinoBalance').textContent = money(me?.balance); if (me) loadCasinoHistory(); else loadMe().then(() => loadCasinoHistory()); }
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 $('bottomNav')?.addEventListener('click', event => {
