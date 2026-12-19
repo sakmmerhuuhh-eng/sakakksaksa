@@ -345,7 +345,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .season-winter .casino-hero:after{content:"❄";position:absolute;right:14px;top:12px;color:#c6eaff55;font-size:32px;pointer-events:none}
 .season-badge{position:absolute;font-size:9px;font-style:normal;right:-7px;top:-7px}
 .bottom-nav button[data-page="casino"]>span{position:relative}
-.tab-enter{animation:tab-in .18s ease both}
+.tab-enter{animation:tab-in .18s ease-out both}
 .stake-control{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:end;gap:8px}
 .stake-control>.casino-field{min-width:0;margin:7px 0}
 .stake-control>button{height:46px;border:1px solid #526b80;border-radius:12px;background:#172d42;color:#e9f6ff;font-size:24px;font-weight:700}
@@ -360,7 +360,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .casino-rolling{animation:dice-roll .6s ease-in-out}
 .fair-verify{width:100%;margin-top:8px;padding:10px;border:1px solid #456078;border-radius:10px;background:#13283b;color:#cce6f4;font-weight:700}
 @keyframes garland-glow{0%{opacity:.55}25%{opacity:1}50%{opacity:.65}75%{opacity:1}100%{opacity:.7}}
-@keyframes tab-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes tab-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @keyframes curve-draw{to{stroke-dashoffset:0}}
 @keyframes dice-roll{0%{transform:rotate(0) scale(1)}25%{transform:rotate(-18deg) scale(1.12)}50%{transform:rotate(24deg) scale(1.12)}75%{transform:rotate(-12deg) scale(1.05)}100%{transform:rotate(0) scale(1)}}
 @media(prefers-reduced-motion:reduce){.tab-enter,.season-winter .topbar:after,.crash-preview path,.casino-rolling{animation:fade-only .18s ease both!important}.season-winter *{scroll-behavior:auto!important}}

@@ -312,7 +312,7 @@ $('bottomNav')?.addEventListener('click', event => {
 const requestedTab = new URLSearchParams(location.search).get('tab') ||
   new URLSearchParams(location.hash.replace(/^#/, '')).get('tab') || location.hash.slice(1).split('&')[0];
 switchTab(requestedTab);
-tg?.setHeaderColor?.('#080d17'); tg?.setBackgroundColor?.('#080d17'); tg?.setBottomBarColor?.('#080d17');
+tg?.setHeaderColor?.('#0b0e14'); tg?.setBackgroundColor?.('#0b0e14'); tg?.setBottomBarColor?.('#0b0e14');
 tg?.disableVerticalSwipes?.(); tg?.BackButton?.onClick(() => { if (!window.Arcade?.handleBack()) closeModal(); });
 tg?.onEvent?.('activated', loadMe);
 
