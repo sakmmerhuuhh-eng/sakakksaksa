@@ -36,7 +36,7 @@ SLOT_TWO_CHERRY, SLOT_ONE_CHERRY = 20_000, 4_000
 # Рыбалка: (вес из 1000, множитель). Σ вес·x = 970 → RTP 97 %
 FISH = [(663, 0), (200, 1.5), (20, 2), (70, 3), (30, 5), (12, 10), (4, 25), (1, 50)]
 GIFT_SELL = 0.85                 # выкуп подарка обратно на баланс
-UP_MIN, UP_MAX = 0.01, 0.90      # границы шанса апгрейда
+UP_MIN, UP_MAX = 0.01, 0.80      # границы шанса апгрейда (демонстрационная спецификация)
 # key, название, эмодзи, цена ₴, цвет
 GIFTS = [("bear", "Мишка", "🧸", 40, "#c98b5a"), ("heart", "Сердце", "💝", 60, "#ff5d8f"),
          ("rose", "Роза", "🌹", 90, "#e5375a"), ("box", "Подарок", "🎁", 120, "#4aa3ff"),
@@ -474,7 +474,13 @@ def make_arcade_router(auth_user) -> APIRouter:
     async def gifts(request: Request):
         uid = (await auth_user(request))["id"]
         async with SessionLocal() as db:
-            return {"inv": await _inv(db, uid), "balance": await _bal(db, uid) / 100}
+            async with db.begin():
+                # Три стартовых предмета выдаются ровно один раз на аккаунт.
+                has_history = await db.scalar(select(UserGift.id).where(UserGift.user_id == uid).limit(1))
+                if not has_history:
+                    for starter in ("bear", "heart", "rose"):
+                        await _give(db, uid, starter)
+                return {"inv": await _inv(db, uid), "balance": await _bal(db, uid) / 100}
 
     @router.post("/gift/buy")
     async def gift_buy(request: Request):
@@ -537,15 +543,16 @@ def make_arcade_router(auth_user) -> APIRouter:
                     await _debit(db, uid, stake)
                 if stake >= tprice:
                     raise HTTPException(400, "Цель должна быть дороже ставки.")
-                chance = min(UP_MAX, max(UP_MIN, RTP * stake / tprice))
-                r = await _create(db, uid, "upgrade", stake, {}, rid)
+                chance = min(UP_MAX, max(UP_MIN, 0.95 * stake / tprice))
+                roll_mode = "over" if data.get("roll_mode") == "over" else "under"
+                r = await _create(db, uid, "upgrade", stake, {"roll_mode": roll_mode}, rid)
                 roll = fu(r.seed, r.client_seed, r.nonce, "upgrade") * 100
-                win = roll < chance * 100
+                win = roll < chance * 100 if roll_mode == "under" else roll >= (100 - chance * 100)
                 if win:
                     await _give(db, uid, target)
                 mult = int(tprice * 10_000 / stake) if win else 0
                 await _finish(db, r, 0, mult, {"roll": round(roll, 2), "chance": round(chance * 100, 2), "win": win,
-                                               "target": target, "gift": bool(gid)})
+                                               "target": target, "gift": bool(gid), "roll_mode": roll_mode})
                 out = _view(r, await _bal(db, uid))
                 out["win"] = win
                 out["inv"] = await _inv(db, uid)
