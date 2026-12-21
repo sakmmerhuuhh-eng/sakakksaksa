@@ -612,86 +612,190 @@ function giftsGame(root) {
 /* ---------- Внутриигровой апгрейдер коллекции ---------- */
 function upgraderGame(root) {
   let dead = false, data = null, sourceId = 0, targetKey = '', busy = false, resultMarkup = '';
-  root.innerHTML = `<section class="upgrade-visual-shell">
+  let activeTab = 'inventory', invert = false, topup = 0, spinTimer = 0;
+  root.innerHTML = `<section class="upgrade-visual-shell upgrade-pro-shell">
     <header class="upgrade-visual-head"><div><div class="eyebrow">COLLECTIBLE WORKSHOP</div><h3>Апгрейд <span>›</span></h3></div><button type="button" class="upgrade-shop-link" data-arc="gifts">🛒 <b>Со встроенным магазином</b></button></header>
     <div id="upgradeWallet" class="gshop-wallet">БАЛАНС <b>—</b></div>
-    <div class="upgrade-showcase">
-      <section class="upgrade-choice"><small>ТВОЙ ПРЕДМЕТ</small><div id="upgradeSourceCard" class="upgrade-picked"><div class="upgrade-empty-art">?</div><b>Выбери подарок</b></div><label for="upgradeSourceSelect">Исходный подарок</label><select id="upgradeSourceSelect" class="upgrade-select"><option value="">Нет предметов</option></select></section>
-      <div class="upgrade-chance-wrap"><div id="upgradeDial" class="upgrade-dial" style="--upgrade-chance:0%"><div><small>ШАНС</small><b id="upgradeChance">—%</b></div></div><span>Шанс успеха</span></div>
-      <section class="upgrade-choice"><small>ЖЕЛАЕМАЯ ЦЕЛЬ</small><div id="upgradeTargetCard" class="upgrade-picked"><div class="upgrade-empty-art">✦</div><b>Выбери цель</b></div><label for="upgradeTargetSelect">Во что улучшить</label><select id="upgradeTargetSelect" class="upgrade-select"><option value="">Загрузка…</option></select></section>
+    <div class="upgrade-duel-row">
+      <section class="upgrade-duel-card source"><small>ВАШ ПРЕДМЕТ</small><div id="upgradeSourceCard" class="upgrade-picked"><div class="upgrade-empty-art">+</div><b>Выбрать</b></div></section>
+      <div class="upgrade-duel-bridge"><span>⇄</span><i></i><small id="upgradeTargetMultiple">x—</small></div>
+      <section class="upgrade-duel-card target"><small>ЦЕЛЬ АПГРЕЙДА</small><div id="upgradeTargetCard" class="upgrade-picked"><div class="upgrade-empty-art">✦</div><b>Выбрать цель</b></div></section>
     </div>
-    <div class="upgrade-machine"><div id="upgradeResult" class="upgrade-result">Выбери предмет слева и цель справа</div><button type="button" id="upgradeRun" class="upgrade-run" disabled>УЛУЧШИТЬ ПРЕДМЕТ</button><small class="upgrade-warning">При неудаче исходный игровой предмет сгорает. Расчёт выполняется сервером; реальные Telegram-подарки и NFT-кошелёк не затрагиваются.</small></div>
+    <div class="upgrade-wheel-area">
+      <div class="upgrade-wheel" id="upgradeWheel">
+        <svg class="upgrade-wheel-svg" viewBox="0 0 240 240" aria-label="Колесо шанса апгрейда">
+          <defs><linearGradient id="upgWinGradient" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#10b981"/><stop offset=".52" stop-color="#34d399"/><stop offset="1" stop-color="#3b82f6"/></linearGradient><linearGradient id="upgMetal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#334155"/><stop offset="1" stop-color="#0f172a"/></linearGradient><filter id="upgGlow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+          <circle cx="120" cy="120" r="111" fill="none" stroke="url(#upgMetal)" stroke-width="12"/>
+          <circle cx="120" cy="120" r="99" fill="none" stroke="#090d16" stroke-width="18"/>
+          <g id="upgradeTicks" class="upgrade-ticks"></g>
+          <circle id="upgradeWinSector" cx="120" cy="120" r="99" fill="none" stroke="url(#upgWinGradient)" stroke-width="18" stroke-linecap="butt" stroke-dasharray="0 622.035" transform="rotate(-90 120 120)" filter="url(#upgGlow)"/>
+          <g id="upgradePointer" class="upgrade-pointer"><path d="M110 8 L130 8 L120 25 Z" fill="#f8fafc" stroke="#fbbf24" stroke-width="1.5"/><circle cx="120" cy="22" r="3.2" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1"/></g>
+          <circle cx="120" cy="120" r="69" fill="#0d121d" stroke="#334155" stroke-width="1.5"/>
+          <circle cx="120" cy="120" r="62" fill="none" stroke="#1e293b" stroke-width="1"/>
+        </svg>
+        <div class="upgrade-wheel-display"><b id="upgradeChance">—%</b><small id="upgradeWheelLabel">ШАНС УСПЕХА</small></div>
+        <button type="button" id="upgradeInvert" class="upgrade-invert" aria-label="Переместить сектор на другую половину">⇄</button>
+      </div>
+    </div>
+    <div class="upgrade-fast-multipliers"><span>БЫСТРЫЙ ВЫБОР ЦЕЛИ</span>${[1.5,2,3,5,10,50].map(x=>`<button type="button" data-upgrade-mult="${x}">${x}x</button>`).join('')}</div>
+    <div class="upgrade-topup"><div><b>ДОПЛАТА С БАЛАНСА</b><strong id="upgradeTopupValue">0 ₴</strong></div><input id="upgradeTopup" type="range" min="0" max="0" step="1" value="0"><small>Доплата увеличивает эффективную стоимость ставки и шанс. Она списывается с баланса вместе с предметом.</small></div>
+    <div class="upgrade-bottom-tabs"><button type="button" data-upgrade-tab="inventory" class="active">Ваш инвентарь</button><button type="button" data-upgrade-tab="shop">Магазин целей</button></div>
+    <div id="upgradeGrid" class="upgrade-grid"></div>
+    <div class="upgrade-machine"><div id="upgradeResult" class="upgrade-result">Выбери предмет в инвентаре и цель апгрейда</div><button type="button" id="upgradeRun" class="upgrade-run" disabled>АПГРЕЙД</button><small class="upgrade-warning">Шанс и угол остановки определяет сервер. При неудаче игровой предмет и доплата сгорают; реальные Telegram NFT не затрагиваются.</small></div>
   </section>`;
-  function chance() {
-    const src = data?.inventory.items.find(x => x.id === sourceId), target = data?.shop.items.find(x => x.key === targetKey);
-    if (!src || !target) return 0;
-    return Math.min(90, Math.max(3, Math.floor(Number(src.price) / Math.max(1, Number(target.price)) * 90)));
+
+  const source = () => data?.inventory.items.find(x => x.id === sourceId) || null;
+  const target = () => data?.shop.items.find(x => x.key === targetKey) || null;
+  const chance = () => {
+    const src = source(), tgt = target(); if (!src || !tgt) return 0;
+    return Math.min(80, Math.max(1, ((Number(src.price) + topup) / Math.max(1, Number(tgt.price))) * 95));
+  };
+  const price = item => `${fmt(item?.price || 0)} ${U}`;
+  function preview(item, emptyText, type) {
+    if (!item) return `<div class="upgrade-picked-empty"><div class="upgrade-empty-art">${type === 'source' ? '+' : '✦'}</div><b>${emptyText}</b></div>`;
+    const mult = source() && type === 'target' ? Number(item.price) / Math.max(.01, Number(source().price)) : 0;
+    return `<div class="upgrade-picked-art">${giftArt(item, 'upgrade-product-art')}</div>${type === 'target' ? `<em class="upgrade-target-mult">x${mult.toFixed(2)}</em>` : ''}<b>${esc(item.name)}</b><strong>★ ${price(item)}</strong>`;
   }
-  function preview(item, emptyText) {
-    if (!item) return `<div class="upgrade-picked-empty"><div class="upgrade-empty-art">✦</div><b>${emptyText}</b></div>`;
-    return `<div class="upgrade-picked-art">${giftArt(item, 'upgrade-product-art')}</div><b>${esc(item.name)}</b><strong>★ ${fmt(item.price)} ${U}</strong>${item.price_capped ? '<small>Цена ограничена лимитом</small>' : ''}`;
+  function updateWheel() {
+    const p = chance(), circumference = 2 * Math.PI * 99, arc = circumference * p / 100;
+    const sector = $('upgradeWinSector');
+    sector.style.transition = 'stroke-dasharray .4s cubic-bezier(.22,1,.36,1),stroke-dashoffset .3s ease';
+    sector.setAttribute('stroke-dasharray', `${arc.toFixed(3)} ${(circumference - arc).toFixed(3)}`);
+    sector.setAttribute('stroke-dashoffset', invert ? (circumference / 2).toFixed(3) : '0');
+    $('upgradeChance').textContent = source() && target() ? `${p.toFixed(2)}%` : '—%';
+    $('upgradeWheelLabel').textContent = 'ШАНС УСПЕХА';
+    $('upgradeWheel').style.setProperty('--chance', `${p}%`);
+  }
+  function makeTicks() {
+    let html = '';
+    for (let i = 0; i < 60; i++) {
+      const a = i * Math.PI / 30, r1 = i % 5 === 0 ? 102 : 105, r2 = 110;
+      const x1 = 120 + Math.sin(a) * r1, y1 = 120 - Math.cos(a) * r1;
+      const x2 = 120 + Math.sin(a) * r2, y2 = 120 - Math.cos(a) * r2;
+      html += `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}"/>`;
+    }
+    $('upgradeTicks').innerHTML = html;
+  }
+  function renderGrid() {
+    const items = activeTab === 'inventory' ? (data?.inventory.items || []) : (data?.shop.items || []);
+    if (!items.length) { $('upgradeGrid').innerHTML = `<div class="upgrade-grid-empty">${activeTab === 'inventory' ? 'В инвентаре пока нет подарков. Купи предмет в магазине.' : 'Каталог недоступен.'}</div>`; return; }
+    $('upgradeGrid').innerHTML = items.map(item => {
+      const selected = activeTab === 'inventory' ? sourceId === item.id : targetKey === item.key;
+      const serial = activeTab === 'inventory' ? ` · #${String(item.number || item.id || 0).padStart(4, '0')}` : '';
+      return `<button type="button" class="upgrade-grid-card ${selected ? 'selected' : ''}" ${activeTab === 'inventory' ? `data-upgrade-source="${item.id}"` : `data-upgrade-target="${esc(item.key)}"`}>
+        ${giftArt(item, 'upgrade-grid-art')}<b>${esc(item.name)}</b><strong>${price(item)}</strong><small>${esc(item.rarity || 'COLLECTIBLE')}${serial}</small>
+      </button>`;
+    }).join('');
+    activateGiftArt($('upgradeGrid'));
+  }
+  function updateTopup() {
+    const src = source(), tgt = target(), bal = Number(data?.inventory.balance || 0);
+    const needed = src && tgt ? Math.max(0, Number(tgt.price) * (80 / 95) - Number(src.price)) : 0;
+    const max = Math.max(0, Math.floor(Math.min(10000, bal, needed)));
+    const slider = $('upgradeTopup'); slider.max = String(max); slider.value = String(Math.min(max, topup)); topup = Number(slider.value);
+    $('upgradeTopupValue').textContent = `${fmt(topup)} ${U}`;
+    slider.disabled = !src || !tgt || max <= 0 || busy;
   }
   function render() {
     if (!data || dead) return;
-    const src = data.inventory.items.find(x => x.id === sourceId), target = data.shop.items.find(x => x.key === targetKey);
+    const src = source(), tgt = target();
     $('upgradeWallet').innerHTML = `БАЛАНС <b>${fmt(data.inventory.balance)} ${U}</b>`;
-    $('upgradeSourceCard').innerHTML = preview(src, 'Выбери подарок');
-    $('upgradeTargetCard').innerHTML = preview(target, 'Выбери цель');
-    $('upgradeSourceSelect').innerHTML = data.inventory.items.length
-      ? data.inventory.items.map(g => `<option value="${g.id}" ${sourceId === g.id ? 'selected' : ''}>${esc(g.name)} · ${fmt(g.price)} ${U}</option>`).join('')
-      : '<option value="">Нет предметов в коллекции</option>';
-    $('upgradeTargetSelect').innerHTML = data.shop.items.map(g => `<option value="${esc(g.key)}" ${targetKey === g.key ? 'selected' : ''}>${esc(g.name)} · ${fmt(g.price)} ${U}</option>`).join('');
-    const p = chance();
-    $('upgradeChance').textContent = sourceId && targetKey ? `${p}%` : '—%';
-    $('upgradeDial').style.setProperty('--upgrade-chance', `${p}%`);
-    $('upgradeRun').disabled = !(src && target) || busy;
-    $('upgradeRun').textContent = busy ? 'АПГРЕЙД…' : 'УЛУЧШИТЬ ПРЕДМЕТ';
-    if (!busy) $('upgradeResult').innerHTML = resultMarkup || 'Выбери предмет и цель. Чем ближе стоимость предметов, тем выше шанс.';
+    $('upgradeSourceCard').innerHTML = preview(src, 'Выбрать предмет', 'source');
+    $('upgradeTargetCard').innerHTML = preview(tgt, 'Выбрать цель', 'target');
+    $('upgradeTargetMultiple').textContent = src && tgt ? `x${(Number(tgt.price) / Math.max(.01, Number(src.price))).toFixed(2)}` : 'x—';
+    updateWheel(); updateTopup(); renderGrid();
+    $('upgradeRun').disabled = !(src && tgt) || busy;
+    $('upgradeRun').textContent = busy ? 'АПГРЕЙД…' : 'АПГРЕЙД';
+    if (!busy) $('upgradeResult').innerHTML = resultMarkup || 'Выбери исходный предмет и цель. Шанс рассчитывается с учётом 5% комиссии.';
     activateGiftArt(root);
   }
   async function reload() {
     try {
       const [shop, inventory] = await Promise.all([get('gift-catalog'), get('gift-inventory')]);
-      data = {shop, inventory};
+      data = { shop, inventory };
       if (!sourceId && inventory.items.length) sourceId = inventory.items[0].id;
       if (!targetKey && shop.items.length) {
-        const source = inventory.items.find(x => x.id === sourceId);
-        const preferred = source && shop.items.find(g => Number(g.price) >= Number(source.price) * 1.3);
+        const src = source(); const preferred = src && shop.items.find(g => Number(g.price) >= Number(src.price) * 1.7);
         targetKey = (preferred || shop.items.reduce((best, g) => !best || Number(g.price) > Number(best.price) ? g : best, null))?.key || '';
       }
       render();
-    } catch (e) { if (!dead) $('upgradeSourceCard').textContent = e.message; }
+    } catch (e) { if (!dead) $('upgradeResult').textContent = e.message; }
+  }
+  function spinTo(angle) {
+    const pointer = $('upgradePointer');
+    pointer.style.transition = 'none'; pointer.style.transform = 'rotate(-8deg)'; void pointer.getBoundingClientRect();
+    requestAnimationFrame(() => { pointer.style.transition = 'transform 4.8s cubic-bezier(.08,.85,.18,1)'; pointer.style.transform = `rotate(${2160 + Number(angle || 0)}deg)`; });
+    if (reduced) { pointer.style.transition = 'transform .25s ease-out'; pointer.style.transform = `rotate(${2160 + Number(angle || 0)}deg)`; return; }
+    let ticks = 0, started = performance.now(); clearInterval(spinTimer);
+    spinTimer = setInterval(() => {
+      const t = performance.now() - started; if (t > 4800) { clearInterval(spinTimer); return; }
+      const tickNow = t < 3200 || ((t - 3200) % 400) < 10;
+      if (tickNow) { tone(1200, .008, 'square', .012); if (ticks % 8 === 0) { try { tg?.HapticFeedback?.selectionChanged?.(); } catch (_) {} } ticks++; }
+    }, 10);
   }
   root.addEventListener('change', e => {
-    if (e.target.id === 'upgradeSourceSelect') { sourceId = Number(e.target.value) || 0; resultMarkup = ''; render(); }
-    if (e.target.id === 'upgradeTargetSelect') { targetKey = e.target.value; resultMarkup = ''; render(); }
+    if (e.target.id === 'upgradeTopup') { topup = Number(e.target.value) || 0; $('upgradeTopupValue').textContent = `${fmt(topup)} ${U}`; updateWheel(); }
+  });
+  root.addEventListener('input', e => {
+    if (e.target.id === 'upgradeTopup') { topup = Number(e.target.value) || 0; $('upgradeTopupValue').textContent = `${fmt(topup)} ${U}`; updateWheel(); }
   });
   root.addEventListener('click', async e => {
-    if (!e.target.closest('#upgradeRun') || busy || !sourceId || !targetKey) return;
-    busy = true; resultMarkup = ''; render();
-    $('upgradeResult').classList.add('rolling'); $('upgradeDial').classList.add('rolling'); $('upgradeResult').textContent = 'АПГРЕЙД ЗАПУЩЕН…';
+    const sourceBtn = e.target.closest('[data-upgrade-source]'), targetBtn = e.target.closest('[data-upgrade-target]');
+    const tab = e.target.closest('[data-upgrade-tab]'), fast = e.target.closest('[data-upgrade-mult]');
+    if (sourceBtn && !busy) { sourceId = Number(sourceBtn.dataset.upgradeSource); topup = 0; resultMarkup = ''; render(); return; }
+    if (targetBtn && !busy) { targetKey = targetBtn.dataset.upgradeTarget; topup = 0; resultMarkup = ''; render(); return; }
+    if (tab && !busy) { activeTab = tab.dataset.upgradeTab; root.querySelectorAll('[data-upgrade-tab]').forEach(b => b.classList.toggle('active', b === tab)); renderGrid(); return; }
+    if (e.target.closest('#upgradeInvert') && !busy) { invert = !invert; $('upgradeInvert').classList.toggle('active', invert); updateWheel(); return; }
+    if (fast && !busy && source()) {
+      const desired = Number(source().price) * Number(fast.dataset.upgradeMult);
+      const found = data.shop.items.reduce((best, item) => !best || Math.abs(Math.log(Math.max(1, Number(item.price)) / Math.max(1, desired))) < Math.abs(Math.log(Math.max(1, Number(best.price)) / Math.max(1, desired))) ? item : best, null);
+      if (found) { targetKey = found.key; topup = 0; activeTab = 'shop'; root.querySelectorAll('[data-upgrade-tab]').forEach(b => b.classList.toggle('active', b.dataset.upgradeTab === 'shop')); render(); }
+      return;
+    }
+    if (!e.target.closest('#upgradeRun') || busy || !source() || !target()) return;
+    busy = true; resultMarkup = ''; $('upgradeWheel').classList.remove('is-win', 'is-fail'); $('upgradeWheelLabel').textContent = 'ШАНС УСПЕХА'; render(); $('upgradeResult').classList.add('rolling'); $('upgradeResult').textContent = 'КОЛЕСО ЗАПУЩЕНО…';
     try {
-      const result = await api('/api/arcade/gift-upgrade', { method:'POST', body:JSON.stringify({request_id:giftRequestId(), source_id:sourceId, target_key:targetKey}) });
-      await sleep(reduced ? 120 : 1750);
+      const result = await api('/api/arcade/gift-upgrade', { method: 'POST', body: JSON.stringify({ request_id: giftRequestId(), source_id: sourceId, target_key: targetKey, topup, invert }) });
       if (dead) return;
-      $('upgradeResult').classList.remove('rolling'); $('upgradeDial').classList.remove('rolling');
+      $('upgradeWheel').classList.add('spinning'); spinTo(result.target_angle);
+      await sleep(reduced ? 500 : 4800);
+      if (dead) return;
+      clearInterval(spinTimer); $('upgradeWheel').classList.remove('spinning'); $('upgradeResult').classList.remove('rolling');
+      const pointer = $('upgradePointer'); pointer.style.transition = 'transform .2s cubic-bezier(.34,1.56,.64,1)'; pointer.style.transform = `rotate(${2160 + Number(result.target_angle || 0) + 1.8}deg)`;
+      await sleep(reduced ? 40 : 180); pointer.style.transform = `rotate(${2160 + Number(result.target_angle || 0)}deg)`;
       if (result.success && result.item) {
-        resultMarkup = `<div class="upgrade-win">${giftArt(result.item, 'upgrade-result-art')}<b>АПГРЕЙД УДАЛСЯ!</b><span>${esc(result.item.name)} · шанс ${fmt(result.chance)}%</span></div>`;
-        tone(880,.24,'triangle',.06); hap('success');
+        const duelRow = $('upgradeSourceCard').closest('.upgrade-duel-row');
+        duelRow?.classList.add('upgrade-flight-active');
+        $('upgradeSourceCard').classList.add('upgrade-transfer'); $('upgradeTargetCard').classList.add('upgrade-receive');
+        await sleep(reduced ? 80 : 350);
+        duelRow?.classList.remove('upgrade-flight-active');
+        $('upgradeWheel').classList.add('is-win'); $('upgradeChance').textContent = 'УСПЕШНО!'; $('upgradeWheelLabel').textContent = 'АПГРЕЙД ПОЛУЧЕН';
+        $('upgradeTargetCard').innerHTML = `${giftArt(result.item, 'upgrade-product-art')}<b>${esc(result.item.name)}</b><strong>★ ${fmt(result.item.price)} ${U}</strong>`;
+        resultMarkup = `<div class="upgrade-win upgrade-outcome-win">${giftArt(result.item, 'upgrade-result-art')}<b>АПГРЕЙД УДАЛСЯ!</b><span>${esc(result.item.name)} · шанс ${fmt(result.chance)}%</span></div>`;
+        tone(880, .24, 'triangle', .06); hap('ok'); FX.shower(50); resultMarkup += `<small class="upgrade-ledger">Потрачено с баланса: ${fmt(result.topup || 0)} ${U}</small>`;
       } else {
-        resultMarkup = `<div class="upgrade-fail"><b>НЕ ПОЛУЧИЛОСЬ</b><span>${esc(result.source_name)} сгорел · шанс был ${fmt(result.chance)}%</span></div>`;
-        tone(115,.3,'sawtooth',.05); hap('error');
+        $('upgradeWheel').classList.add('is-fail'); $('upgradeChance').textContent = 'НЕУДАЧА'; $('upgradeWheelLabel').textContent = 'ПРЕДМЕТ СГОРЕЛ';
+        $('upgradeSourceCard').classList.add('upgrade-burned');
+        $('upgradeSourceCard').insertAdjacentHTML('beforeend', '<svg class="upgrade-crack-overlay" viewBox="0 0 100 100" aria-hidden="true"><path d="M49 0 43 20 55 30 38 44 47 57 31 72 35 100 M43 20 25 26 18 42 31 52 M55 30 73 25 81 40 66 55 77 70 M47 57 59 69 54 84 69 95"/><path d="M38 44 20 39 9 51 M66 55 89 53 96 65"/></svg><span class="upgrade-loss-pixels">' + Array.from({length:25},(_,i)=>`<i style="--i:${i};--x:${(i%5-2)*10}px;--y:${(Math.floor(i/5)-2)*8}px"></i>`).join('') + '</span>');
+        resultMarkup = `<div class="upgrade-fail upgrade-outcome-fail"><b>НЕУДАЧА</b><span>${esc(result.source_name)} сгорел · шанс был ${fmt(result.chance)}%</span></div>`;
+        tone(115, .3, 'sawtooth', .05); hap('bad');
+        setTimeout(() => { if (!dead && !busy) hap('bad'); }, 140);
       }
+      data.inventory.balance = Number(result.balance || data.inventory.balance);
+      await sleep(reduced ? 100 : 1800);
+      $('upgradeSourceCard').classList.remove('upgrade-transfer', 'upgrade-burned'); $('upgradeTargetCard').classList.remove('upgrade-receive');
+      $('upgradeSourceCard').closest('.upgrade-duel-row')?.classList.remove('upgrade-flight-active');
       const [shop, inventory] = await Promise.all([get('gift-catalog'), get('gift-inventory')]);
-      data = {shop, inventory}; sourceId = 0; targetKey = '';
-      render(); activateGiftArt($('upgradeResult'));
+      data = { shop, inventory }; sourceId = result.success && result.item ? result.item.id : 0; targetKey = '';
+      if (!sourceId && inventory.items.length) sourceId = inventory.items[0].id;
+      $('upgradeWheel').classList.remove('is-win', 'is-fail'); render(); activateGiftArt($('upgradeResult'));
     } catch (err) {
-      $('upgradeResult').classList.remove('rolling'); $('upgradeDial').classList.remove('rolling'); resultMarkup = `<div class="upgrade-fail">${esc(err.message)}</div>`;
-      if (!dead) render();
+      clearInterval(spinTimer); $('upgradeWheel').classList.remove('spinning', 'is-win', 'is-fail'); $('upgradeResult').classList.remove('rolling');
+      resultMarkup = `<div class="upgrade-fail">${esc(err.message)}</div>`; if (!dead) render();
     } finally { busy = false; if (!dead) render(); }
   });
-  reload();
-  return { destroy() { dead = true; }, danger: () => busy };
+  makeTicks(); reload();
+  return { destroy() { dead = true; clearInterval(spinTimer); }, danger: () => busy };
 }
 
 /* ---------- ледяная рыбалка ---------- */
@@ -741,32 +845,50 @@ async function loadProfile() {
 
 /* ---------- лобби ---------- */
 const GAMES = {
-  dice: {ico: ico('dice'), name: 'Dice', tag: 'до ×49', desc: 'Выбери шанс сам: рискованнее — больше множитель', mod: diceGame},
-  coin: {ico: ico('coin-head'), name: 'Монетка', tag: 'серия', desc: 'Угадывай подряд. Забрать или рискнуть — решаешь ты', mod: coinGame},
-  mines: {ico: ico('mine'), name: 'Мины', tag: 'поле 5×5', desc: 'Открывай клетки и вовремя забирай выигрыш', mod: minesGame},
-  crash: {ico: ico('rocket'), name: 'Ракета', tag: 'до ×1000', desc: 'Ракета растёт — успей нажать «Забрать»', mod: (r, res) => crashGame(r, res, res ? (localStorage.getItem('arc_skin') || 'rocket') : 'rocket')},
-  plane: {ico: ico('plane'), name: 'Aviamasters', tag: 'авиа-аркада', desc: 'Авианосцы, бонусные грузы, ракеты и полёт над океаном', mod: (r, res) => window.PremiumArcade ? window.PremiumArcade.aviGame(r) : crashGame(r, res, 'plane')},
-  fish: {ico: ico('fish'), name: 'Ice Fishing', tag: 'рыба + авианалёт', desc: 'Ледяное колесо, случайные бусты и воздушная бонусная фаза', mod: (r, res) => window.PremiumArcade ? window.PremiumArcade.iceGame(r) : fishGame(r, res)},
-  upgrade: {ico: ico('upgrade'), name: 'Gift Upgrader', tag: 'COLLECTIBLES', desc: 'Улучшай игровые подарки и собирай редкие изображения', mod: upgraderGame},
-  gifts: {ico: ico('gift'), name: 'Подарки', tag: 'COLLECTION', desc: 'Покупай изображения подарков и украшай профиль', mod: giftsGame},
-  slots: {ico: ico('seven'), name: 'Слоты', tag: 'до ×120', desc: 'Барабаны и комбинации', mod: slotsGame}
+  plane: {ico: ico('gm-avia'), name: 'Aviamasters', tag: 'ХИТ', cat: 'feature', c: '#4cc3ff', desc: 'Самолёт летит сам: собирает бонусы, уворачивается от ракет и садится на авианосец', mod: (r, res) => window.AviMasters ? window.AviMasters.game(r) : crashGame(r, res, 'plane')},
+  crash: {ico: ico('gm-rocket'), name: 'Ракета', tag: 'до ×1000', cat: 'arcade', c: '#c77dff', desc: 'Ракета растёт — успей нажать «Забрать»', mod: (r, res) => crashGame(r, res, res ? (localStorage.getItem('arc_skin') || 'rocket') : 'rocket')},
+  fish: {ico: ico('gm-ice'), name: 'Ice Fishing', tag: 'рыба + авианалёт', cat: 'arcade', c: '#5ee6ff', desc: 'Ледяное колесо, бусты и воздушная бонусная фаза', mod: (r, res) => window.PremiumArcade ? window.PremiumArcade.iceGame(r) : fishGame(r, res)},
+  dice: {ico: ico('gm-dice'), name: 'Dice', tag: 'до ×49', cat: 'classic', c: '#8c9bff', desc: 'Выбери шанс сам: рискованнее — больше множитель', mod: diceGame},
+  coin: {ico: ico('gm-coin'), name: 'Монетка', tag: 'серия', cat: 'classic', c: '#ffc94d', desc: 'Угадывай подряд. Забрать или рискнуть — решаешь ты', mod: coinGame},
+  mines: {ico: ico('gm-mines'), name: 'Мины', tag: 'поле 5×5', cat: 'classic', c: '#ff7a59', desc: 'Открывай клетки и вовремя забирай выигрыш', mod: minesGame},
+  slots: {ico: ico('gm-slots'), name: 'Слоты', tag: 'до ×120', cat: 'classic', c: '#ff5d73', desc: 'Барабаны и комбинации', mod: slotsGame},
+  upgrade: {ico: ico('gm-upgrade'), name: 'Gift Upgrader', tag: 'COLLECTIBLES', cat: 'collect', c: '#46f0b0', desc: 'Улучшай игровые подарки и собирай редкие изображения', mod: upgraderGame},
+  gifts: {ico: ico('gm-gift'), name: 'Подарки', tag: 'COLLECTION', cat: 'collect', c: '#ff7ac6', desc: 'Покупай изображения подарков и украшай профиль', mod: giftsGame}
 };
+const HIST_KEY = {aviamasters: 'plane', ice_fishing: 'fish', crash: 'crash', fish: 'fish', upgrade: 'upgrade'};
+const LB_SCENE = `<svg class="lb-scene" viewBox="0 0 360 220" aria-hidden="true" preserveAspectRatio="xMaxYMid slice"><defs><linearGradient id="lbSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3db6ee"/><stop offset="1" stop-color="#0a5b9c"/></linearGradient></defs>
+<circle cx="285" cy="52" r="26" fill="#fff3b0" opacity=".95"/><circle cx="285" cy="52" r="42" fill="#fff3b0" opacity=".25"/>
+<g class="lb-cl lb-cl1" fill="#fff" opacity=".95"><circle cx="70" cy="50" r="14"/><circle cx="88" cy="42" r="18"/><circle cx="108" cy="52" r="13"/><rect x="58" y="50" width="62" height="14" rx="7"/></g>
+<g class="lb-cl lb-cl2" fill="#fff" opacity=".7"><circle cx="230" cy="100" r="10"/><circle cx="244" cy="94" r="13"/><circle cx="260" cy="102" r="9"/><rect x="222" y="100" width="46" height="10" rx="5"/></g>
+<rect x="0" y="150" width="360" height="70" fill="url(#lbSea)"/>
+<g stroke="#17213d" stroke-width="2.5" stroke-linejoin="round"><path d="M170 150h190v-2l-14-12H190z" fill="#7d8ca3"/><path d="M178 136h170v6H178z" fill="#aeb9cb"/><rect x="262" y="118" width="30" height="20" fill="#8795ad"/><rect x="270" y="106" width="16" height="12" fill="#6b7a92"/></g>
+<path d="M0 152q30-6 60 0t60 0 60 0 60 0 60 0 60 0V220H0z" fill="#1b9ad8" opacity=".55" class="lb-wave"/>
+<g class="lb-plane"><g transform="translate(120 84) rotate(-12)" stroke="#17213d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+<path d="M-26 -4-42 -22-30 -23-14 -8z" fill="#e0343d"/><path d="M-30 2Q-24-12 4-13H28Q46-10 49 2 46 14 28 16H4Q-24 16-30 2Z" fill="#ff4b4b"/>
+<path d="M-24 5Q8 1 42 4" fill="none" stroke="#fff" stroke-width="4"/><path d="M-6 4 10 4 18 18 0 19z" fill="#ffd13f"/>
+<ellipse cx="8" cy="-12" rx="11" ry="8" fill="#bfe9ff"/><circle cx="7" cy="-14" r="5" fill="#f2c79e" stroke-width="2"/>
+<rect class="lb-prop" x="50" y="-20" width="4" height="40" rx="2" fill="#e8eefc" stroke-width="2"/></g></g>
+<g class="lb-bonus" transform="translate(222 58)"><circle r="17" fill="#2fcf7a" stroke="#17213d" stroke-width="2.5"/><path d="M0-8v16M-8 0h16" stroke="#fff" stroke-width="4" stroke-linecap="round"/></g>
+<g class="lb-bonus lb-b2" transform="translate(300 96)"><path d="M0-22 6-8 21-10 10 0l6 14-16-8-16 8 6-14-11-10 15 2z" fill="#ffc83a" stroke="#17213d" stroke-width="2.5" stroke-linejoin="round"/></g></svg>`;
+const CATS = [
+  ['arcade', 'Краш-аркада', 'мгновенные раунды'],
+  ['classic', 'Классика', 'твой риск, твой выбор'],
+  ['collect', 'Коллекции', 'подарки и апгрейды']
+];
+const card = (k, x) => `<article class="lb-card" style="--c:${x.c}" data-arc="${k}"><div class="lb-ico">${x.ico}</div><div class="lb-body"><div class="lb-top"><b>${x.name}</b><span class="lb-tag">${x.tag}</span></div><p>${x.desc}</p></div><button type="button" class="lb-go" data-arc="${k}" aria-label="Играть: ${x.name}">${ico('arrow')}</button></article>`;
 function renderLobby() {
   const g = $('arcGames'); if (!g) return;
-  g.innerHTML = Object.entries(GAMES).map(([k, x]) => `<article class="casino-game"><div class="game-icon">${x.ico}</div><div class="game-meta"><b>${x.name}</b><span>${x.tag}</span></div><div class="game-desc">${x.desc}</div><button type="button" data-arc="${k}">Играть ${ico('arrow')}</button></article>`).join('');
+  const f = GAMES.plane;
+  g.innerHTML = `<article class="lb-feature" data-arc="plane"><div class="lb-fcopy"><span class="lb-hit">ХИТ · НОВАЯ ВЕРСИЯ</span><h3>${f.name}</h3><p>${f.desc}</p><div class="lb-chips"><i>RTP 97%</i><i>до ×250</i><i>без кэшаута</i></div><button type="button" class="lb-play" data-arc="plane">Играть ${ico('arrow')}</button></div>${LB_SCENE}</article>`
+    + CATS.map(([id, title, sub]) => { const list = Object.entries(GAMES).filter(([, x]) => x.cat === id); return `<section class="lb-sec"><div class="lb-sec-head"><h4>${title}</h4><small>${sub}</small></div><div class="lb-grid">${list.map(([k, x]) => card(k, x)).join('')}</div></section>`; }).join('');
   if (!reduced && matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    g.querySelectorAll('.casino-game').forEach(card => {
-      card.addEventListener('pointermove', e => {
-        const r = card.getBoundingClientRect();
-        const x = (e.clientX - r.left) / r.width - .5;
-        const y = (e.clientY - r.top) / r.height - .5;
-        card.style.transform = `perspective(900px) translateY(-5px) rotateX(${-y * 5}deg) rotateY(${x * 7}deg)`;
-      });
-      card.addEventListener('pointerleave', () => { card.style.transform = ''; });
+    g.querySelectorAll('.lb-card').forEach(c => {
+      c.addEventListener('pointermove', e => { const r = c.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; c.style.transform = `perspective(900px) translateY(-4px) rotateX(${-y * 5}deg) rotateY(${x * 6}deg)`; });
+      c.addEventListener('pointerleave', () => { c.style.transform = ''; });
     });
   }
   const a = S.active;
-  $('arcResume').innerHTML = a ? `<div class="arc-resume"><span>Незавершённый раунд: <b>${GAMES[a.game].name}</b>, ставка ${fmt(a.bet)} ${U}</span><button type="button" data-arc="${a.game}">Продолжить</button></div>` : '';
+  $('arcResume').innerHTML = a ? `<div class="arc-resume"><span>Незавершённый раунд: <b>${GAMES[a.game === 'aviamasters' ? 'plane' : a.game]?.name || a.game}</b>, ставка ${fmt(a.bet)} ${U}</span><button type="button" data-arc="${a.game === 'aviamasters' ? 'plane' : a.game}">Продолжить</button></div>` : '';
   $('arcSound').textContent = S.sound ? 'Звук: вкл' : 'Звук: выкл'; tickLobby();
 }
 function tickLobby() {
@@ -776,7 +898,7 @@ async function loadHistory() {
   const box = $('arcHistory'); if (!box || !initData()) return;
   try {
     const rows = await get('history'), names = {dice: 'Dice', coin: 'Монетка', mines: 'Мины', crash: 'Ракета', slots: 'Слоты', fish: 'Рыбалка', aviamasters: 'Aviamasters', ice_fishing: 'Ice Fishing', upgrade: 'NFT Upgrader'};
-    box.innerHTML = rows.length ? rows.map(x => { const net = x.payout - x.bet; return `<div class="casino-history-row"><div><b>${GAMES[x.game]?.ico || ''} ${names[x.game] || x.game}</b><small>ставка ${fmt(x.bet)} ${U}${x.mult ? ' · ×' + x.mult.toFixed(2) : ''}</small></div><div><b style="color:${net > 0 ? '#7dffc4' : net < 0 ? '#ff9aa9' : '#a9e6ff'}">${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))} ${U}</b></div></div>`; }).join('') : '<div class="casino-empty">История появится после первой игры.</div>';
+    box.innerHTML = rows.length ? rows.map(x => { const net = x.payout - x.bet; return `<div class="casino-history-row"><div><b>${GAMES[HIST_KEY[x.game] || x.game]?.ico || ''} ${names[x.game] || x.game}</b><small>ставка ${fmt(x.bet)} ${U}${x.mult ? ' · ×' + x.mult.toFixed(2) : ''}</small></div><div><b style="color:${net > 0 ? '#7dffc4' : net < 0 ? '#ff9aa9' : '#a9e6ff'}">${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))} ${U}</b></div></div>`; }).join('') : '<div class="casino-empty">История появится после первой игры.</div>';
   } catch (e) { box.innerHTML = `<div class="casino-empty">${esc(e.message)}</div>`; }
 }
 async function refresh(mode) {

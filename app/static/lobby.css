@@ -1,0 +1,39 @@
+/* Лобби казино: новая раскладка и иконки */
+.lb-wrap{display:grid;gap:18px;margin-top:14px}
+.lb-feature{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);min-height:210px;border-radius:26px;cursor:pointer;border:1px solid rgba(160,220,255,.45);background:linear-gradient(135deg,#0d3472,#1a6fd4 58%,#5cc6ff);box-shadow:0 22px 50px #0a2a5a66,inset 0 1px #ffffff55;isolation:isolate;transition:transform .2s,box-shadow .2s}
+.lb-feature:hover{transform:translateY(-3px);box-shadow:0 28px 60px #0a2a5a88,inset 0 1px #ffffff66}
+.lb-fcopy{position:relative;z-index:2;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:20px 8px 20px 20px}
+.lb-hit{padding:4px 10px;border-radius:99px;background:#ffd23f;color:#4a2c00;font-size:9px;font-weight:900;letter-spacing:1.2px}
+.lb-fcopy h3{margin:0;color:#fff;font-size:clamp(26px,6vw,34px);letter-spacing:-1px;text-shadow:0 3px 14px #0a2a5a99}
+.lb-fcopy p{margin:0;max-width:260px;color:#e3f3ff;font-size:12.5px;line-height:1.4}
+.lb-chips{display:flex;flex-wrap:wrap;gap:5px}.lb-chips i{font-style:normal;padding:4px 9px;border-radius:99px;background:#07204a66;border:1px solid #ffffff40;color:#fff;font-size:10px;font-weight:800;backdrop-filter:blur(4px)}
+.lb-play{display:inline-flex;align-items:center;gap:8px;margin-top:4px;padding:11px 20px;border:0;border-radius:14px;background:linear-gradient(110deg,#43f2b4,#12c18a);color:#04180f;font:900 14px/1 inherit;cursor:pointer;box-shadow:0 8px 20px #0a8a6a66}
+.lb-play .arc-icon-svg{width:16px;height:16px}
+.lb-scene{position:absolute;right:0;top:0;width:62%;height:100%;z-index:1}
+.lb-cl1{animation:lbCl 14s linear infinite}.lb-cl2{animation:lbCl 22s linear infinite reverse}
+@keyframes lbCl{0%{transform:translateX(-30px)}50%{transform:translateX(30px)}100%{transform:translateX(-30px)}}
+.lb-plane{animation:lbFly 3.6s ease-in-out infinite}
+@keyframes lbFly{0%,100%{transform:translate(0,0)}50%{transform:translate(18px,-10px)}}
+.lb-prop{animation:lbProp .12s linear infinite;transform-box:fill-box;transform-origin:center}
+@keyframes lbProp{50%{transform:scaleY(.35)}}
+.lb-bonus{animation:lbBob 2.4s ease-in-out infinite}.lb-b2{animation-delay:-1.2s}
+@keyframes lbBob{50%{translate:0 -6px}}
+.lb-wave{animation:lbWave 4s ease-in-out infinite}@keyframes lbWave{50%{transform:translateX(-14px)}}
+.lb-sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 3px 9px}
+.lb-sec-head h4{margin:0;color:#eef3fb;font-size:15px;letter-spacing:.2px}.lb-sec-head small{color:#7f8da3;font-size:11px}
+.lb-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.lb-card{position:relative;display:flex;flex-direction:column;gap:11px;min-height:150px;padding:14px;overflow:hidden;cursor:pointer;border-radius:20px;border:1px solid rgba(170,195,235,.15);background:linear-gradient(155deg,rgba(34,44,66,.96),rgba(15,21,34,.98));box-shadow:0 10px 26px #0005,inset 0 1px #ffffff12;transition:transform .18s,border-color .18s,box-shadow .18s;transform-style:preserve-3d}
+.lb-card:before{content:"";position:absolute;right:-50px;top:-60px;width:170px;height:170px;border-radius:50%;background:radial-gradient(circle,var(--c),transparent 68%);opacity:.22;pointer-events:none;transition:opacity .2s}
+.lb-card:hover{border-color:var(--c);box-shadow:0 16px 34px #0007,0 0 0 1px var(--c) inset}.lb-card:hover:before{opacity:.38}
+.lb-ico{position:relative;width:60px;height:60px;filter:drop-shadow(0 8px 10px #0008)}
+.lb-ico .arc-icon-svg{width:100%;height:100%;display:block}
+.lb-card:hover .lb-ico{animation:lbWig .5s ease}@keyframes lbWig{30%{transform:rotate(-7deg) scale(1.06)}70%{transform:rotate(5deg) scale(1.06)}}
+.lb-body{position:relative;flex:1;min-width:0}.lb-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.lb-top b{color:#f3f6fb;font-size:15px}.lb-tag{padding:2px 8px;border-radius:99px;background:color-mix(in srgb,var(--c) 18%,transparent);border:1px solid color-mix(in srgb,var(--c) 45%,transparent);color:var(--c);font-size:9px;font-weight:900;letter-spacing:.5px}
+.lb-body p{margin:6px 0 0;color:#8e9bb0;font-size:11.5px;line-height:1.4}
+.lb-go{position:absolute;right:12px;bottom:12px;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:11px;background:linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 55%,#000));color:#08111f;cursor:pointer;box-shadow:0 6px 14px #0006}
+.lb-go .arc-icon-svg{width:16px;height:16px}
+.lb-body p{padding-right:30px}
+@media(max-width:520px){.lb-feature{grid-template-columns:1fr;min-height:230px}.lb-scene{width:80%;height:52%;top:auto;bottom:-6px;right:-14%;opacity:.55}.lb-fcopy{padding:18px;max-width:100%}.lb-fcopy p{max-width:75%}.lb-feature{min-height:250px}.lb-fcopy p{font-size:12px}.lb-ico{width:52px;height:52px}}
+@media(max-width:360px){.lb-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.lb-feature *,.lb-card,.lb-ico{animation:none!important;transition:none!important}}

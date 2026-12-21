@@ -562,3 +562,165 @@
 .upgrade-visual-shell .gshop-note a{color:#f6ca70;text-decoration:underline;text-underline-offset:2px}
 @keyframes upgrade-dial-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.upgrade-dial.rolling{animation:none}}
+
+/* ---------- Aviamasters: layered 280px crash-flight scene ---------- */
+.avi-crash-stage{height:280px!important;min-height:280px!important;border-radius:16px!important;overflow:hidden!important;isolation:isolate;background:#080a0f!important;box-shadow:inset 0 0 34px #0008,0 12px 28px #0007!important}
+.avi-crash-stage .avi-layer{position:absolute!important;inset:0;width:100%!important;height:100%!important;display:block;pointer-events:none}
+.avi-crash-stage .avi-layer-bg{z-index:1!important}
+.avi-crash-stage .avi-layer-path{z-index:2!important;background:transparent}
+.avi-crash-stage .px-webgl-plane{z-index:3!important;pointer-events:none!important}
+.avi-crash-stage .px-flight-hud{z-index:4;left:12px;right:auto;bottom:10px;top:auto;gap:4px;padding:6px 8px;background:rgba(8,13,24,.74);border:1px solid #ffffff1c;backdrop-filter:blur(8px)}
+.avi-crash-stage .px-flight-hud>div{min-width:58px;padding:0 5px;border-right:1px solid #ffffff20;background:transparent}
+.avi-crash-stage .px-flight-hud small{font-size:7px;color:#94a3b8;letter-spacing:.7px}
+.avi-crash-stage .px-flight-hud b{font-size:12px;color:#f8fafc}
+.avi-flight-counter{position:absolute;z-index:4;top:16px;left:50%;transform:translateX(-50%);font-size:28px;line-height:1;font-weight:1000;letter-spacing:-1px;color:#f8fafc;font-variant-numeric:tabular-nums;text-shadow:0 0 16px #f43f5e66,0 2px 6px #000;transition:color .25s,text-shadow .25s}
+.avi-flight-counter.integer-pulse{animation:avi-integer-pulse .35s ease-out}
+.avi-flight-counter.avi-crashed-counter{color:#ef4444;text-shadow:0 0 18px #ef4444aa}
+@keyframes avi-integer-pulse{50%{transform:translateX(-50%) scale(1.05)}}
+.avi-wait-overlay{position:absolute;z-index:4;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:rgba(8,10,15,.22);pointer-events:none;transition:opacity .2s}
+.avi-wait-overlay.hidden{display:none}
+.avi-propeller-icon{width:42px;height:42px;color:#cbd5e1;filter:drop-shadow(0 0 10px #94a3b866);animation:avi-propeller-spin .55s linear infinite}
+.avi-propeller-icon svg{width:100%;height:100%}
+@keyframes avi-propeller-spin{to{transform:rotate(360deg)}}
+.avi-wait-overlay>b{font-size:10px;letter-spacing:1.3px;color:#94a3b8;font-weight:900;text-align:center}
+.avi-wait-track{width:180px;height:4px;border-radius:2px;background:#ffffff1a;overflow:hidden}
+.avi-wait-track i{display:block;width:100%;height:100%;background:#f43f5e;box-shadow:0 0 10px #f43f5e;transition:width .08s linear}
+.avi-wait-overlay>small{font-size:9px;color:#64748b;font-variant-numeric:tabular-nums}
+.avi-flight-status{position:absolute;z-index:4;left:50%;top:53px;transform:translateX(-50%);max-width:75%;padding:5px 10px;border:1px solid #64748b55;border-radius:99px;background:#111827bd;color:#cbd5e1;font-size:8px;font-weight:1000;letter-spacing:1px;text-align:center;white-space:nowrap;backdrop-filter:blur(8px)}
+.avi-flight-status.good{color:#a7f3d0;border-color:#10b98188;background:#064e3b88}
+.avi-flight-status.bad{color:#fecaca;border-color:#ef4444;background:#7f1d1dcc}
+.avi-crash-stage .avi-launch-wrap{z-index:6;right:12px;bottom:12px}
+.avi-crash-stage .avi-launch-button{width:92px;height:92px;border-width:5px;border-color:#f8fafc;background:radial-gradient(circle at 35% 27%,#f43f5e,#881337 70%,#270b17);box-shadow:0 0 0 2px #ffffff22,0 0 25px #f43f5e55,0 8px 20px #0009}
+.avi-crash-stage .avi-launch-button:disabled{opacity:.65}
+.avi-crash-stage .avi-launch-button.avi-cashout-ready{background:radial-gradient(circle at 35% 27%,#34d399,#047857 72%,#064e3b);box-shadow:0 0 0 2px #ffffff22,0 0 25px #10b98188,0 8px 20px #0009}
+.avi-crash-stage .avi-play-icon{font-size:30px}
+.avi-crash-stage .avi-launch-button small{max-width:75px;font-size:7px;line-height:1.15;letter-spacing:.8px;text-align:center}
+.avi-toast{position:absolute;z-index:7;left:50%;top:8px;transform:translate(-50%,-18px);display:flex;align-items:center;justify-content:center;gap:12px;max-width:calc(100% - 20px);padding:8px 12px;border:1px solid #ffffff25;border-radius:12px;background:#7f1d1dcc;color:#fee2e2;font-size:9px;font-weight:900;opacity:0;pointer-events:none;white-space:nowrap;transition:opacity .18s,transform .18s}
+.avi-toast.show{opacity:1;transform:translate(-50%,0)}
+.avi-toast.good{background:linear-gradient(90deg,#059669,#10b981);color:#ecfdf5;box-shadow:0 7px 22px #05966955}
+.avi-toast.bad{background:#7f1d1dcc;color:#fee2e2}
+.avi-toast b{font-size:12px;font-variant-numeric:tabular-nums}
+.avi-float-win{position:absolute;z-index:8;left:68%;top:38%;color:#6ee7b7;font-size:17px;font-weight:1000;text-shadow:0 0 14px #10b981;opacity:0;pointer-events:none}
+.avi-float-win.show{animation:avi-float-win .9s ease-out forwards}
+@keyframes avi-float-win{0%{opacity:1;transform:translateY(0) scale(.9)}100%{opacity:0;transform:translateY(-40px) scale(1.08)}}
+.avi-crash-stage.avi-shake{animation:avi-stage-shake .35s ease-out}
+@keyframes avi-stage-shake{0%,100%{transform:translateX(0)}15%{transform:translateX(-4px)}35%{transform:translateX(4px)}60%{transform:translateX(-2px)}}
+.avi-crash-stage.avi-neon{box-shadow:inset 0 0 38px #a855f722,0 0 18px #a855f722!important;border-color:#a855f766!important}
+.avi-crash-stage.avi-overdrive{border-color:#f59e0b!important;box-shadow:inset 0 0 44px #ec489922,0 0 22px #f59e0b44!important}
+.avi-angle-panel{margin-bottom:9px;padding:10px 12px}
+.avi-angle-panel input[type=range]{margin:10px 0 4px}
+
+/* ---------- SVG chance wheel, exact server target angle and 3-column picker ---------- */
+.upgrade-pro-shell{padding:12px}
+.upgrade-pro-shell .upgrade-visual-head{flex-direction:row;justify-content:space-between;text-align:left;margin-bottom:8px}
+.upgrade-pro-shell .upgrade-visual-head h3{font-size:32px}
+.upgrade-pro-shell .upgrade-visual-head .eyebrow{font-size:7px}
+.upgrade-pro-shell .upgrade-shop-link{padding:8px 11px;font-size:10px}
+.upgrade-pro-shell .gshop-wallet{margin:7px 0 10px;padding:8px 11px}
+.upgrade-duel-row{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,42fr) minmax(30px,16fr) minmax(0,42fr);align-items:center;gap:5px}
+.upgrade-duel-card{height:145px;min-width:0;overflow:hidden;position:relative;padding:8px 6px;border:1.5px solid #3b82f666;border-radius:16px;background:linear-gradient(180deg,#161d2e 0%,#0f1420 100%);box-shadow:inset 0 1px 0 #ffffff18,0 8px 18px #0005;text-align:center}
+.upgrade-duel-card.target{border-color:var(--target-rarity,#a855f7aa);box-shadow:inset 0 1px 0 #ffffff18,0 0 17px var(--target-rarity-glow,#a855f722)}
+.upgrade-duel-card>small{display:block;color:#94a3b8;font-size:7px;font-weight:1000;letter-spacing:1px}
+.upgrade-duel-card .upgrade-picked{min-height:0;height:118px;gap:2px;justify-content:center}
+.upgrade-duel-card .upgrade-picked-art{height:76px;display:grid;place-items:center;animation:upgrade-gift-float 3s ease-in-out infinite}
+.upgrade-duel-card .gshop-art{width:76px;height:76px;border:0;border-radius:12px;background:radial-gradient(circle,#334155,#0f172a 72%)}
+.upgrade-duel-card .gshop-art img,.upgrade-duel-card .gshop-art svg{max-width:76px;max-height:76px;filter:drop-shadow(0 5px 8px #000b)}
+.upgrade-duel-card .upgrade-picked>b{font-size:9px;max-width:100%;}
+.upgrade-duel-card .upgrade-picked>strong{font-size:11px;color:#38bdf8}
+.upgrade-duel-card .upgrade-picked-empty{height:104px;justify-content:center}
+.upgrade-duel-card .upgrade-empty-art{width:48px;height:48px;border-radius:50%;font-size:25px;animation:upgrade-plus-pulse 1.8s ease-in-out infinite}
+.upgrade-target-mult{position:absolute;right:5px;top:5px;padding:3px 5px;border-radius:99px;background:#a855f744;color:#e9d5ff;font-size:8px;font-weight:1000;font-style:normal}
+@keyframes upgrade-gift-float{0%,100%{transform:translateY(-3px)}50%{transform:translateY(3px)}}
+@keyframes upgrade-plus-pulse{50%{transform:scale(1.08);box-shadow:0 0 15px #38bdf866}}
+.upgrade-duel-bridge{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;color:#fbbf24}
+.upgrade-duel-bridge>span{font-size:24px;font-weight:900;line-height:1}
+.upgrade-duel-bridge>i{width:100%;height:2px;background:linear-gradient(90deg,#38bdf8,#a855f7);box-shadow:0 0 8px #a855f788}
+.upgrade-duel-bridge>small{font-size:8px;color:#e9d5ff;font-weight:900}
+.upgrade-wheel-area{position:relative;z-index:1;display:grid;place-items:center;margin:10px auto 8px}
+.upgrade-wheel{width:220px;height:220px;position:relative;filter:drop-shadow(0 8px 16px #0009);transition:filter .3s}
+.upgrade-wheel-svg{width:100%;height:100%;overflow:visible}
+.upgrade-ticks line{stroke:#94a3b8;stroke-width:1.5;opacity:.52;stroke-linecap:round}
+.upgrade-ticks line:nth-child(5n){stroke:#e2e8f0;stroke-width:2.2;opacity:.85}
+.upgrade-pointer{transform-origin:120px 120px;transform:rotate(-8deg);filter:drop-shadow(0 2px 6px #000)}
+.upgrade-wheel-display{position:absolute;left:50%;top:50%;width:136px;height:136px;transform:translate(-50%,-50%);border:1px solid #334155;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:radial-gradient(circle at 50% 35%,#172033,#0d121d 68%);box-shadow:inset 0 0 26px #000b,0 0 18px #38bdf822;pointer-events:none}
+.upgrade-wheel-display>b{font-size:32px;line-height:1;font-weight:1000;color:#f8fafc;font-variant-numeric:tabular-nums;text-shadow:0 0 13px #34d39944}
+.upgrade-wheel-display>small{color:#64748b;font-size:8px;font-weight:1000;letter-spacing:1.1px}
+.upgrade-invert{position:absolute;z-index:3;right:-2px;top:50%;transform:translateY(-50%);width:29px;height:29px;border:1px solid #64748b;border-radius:50%;background:#111827;color:#e2e8f0;font-size:19px;line-height:1;box-shadow:0 3px 10px #0008;cursor:pointer}
+.upgrade-invert.active{border-color:#34d399;color:#34d399;box-shadow:0 0 13px #10b98177}
+.upgrade-wheel.spinning{filter:drop-shadow(0 0 13px #10b98166)}
+.upgrade-wheel.is-win .upgrade-wheel-display{box-shadow:inset 0 0 26px #000b,0 0 24px #10b98199;border-color:#10b981}
+.upgrade-wheel.is-win .upgrade-wheel-display>b{color:#34d399;font-size:20px}
+.upgrade-wheel.is-fail .upgrade-wheel-display{border-color:#ef4444;box-shadow:inset 0 0 26px #000b,0 0 24px #ef444477}
+.upgrade-wheel.is-fail .upgrade-wheel-display>b{color:#ef4444;font-size:20px}
+.upgrade-fast-multipliers{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px;margin:6px 0 8px}
+.upgrade-fast-multipliers>span{width:100%;text-align:center;color:#94a3b8;font-size:7px;font-weight:1000;letter-spacing:1.2px}
+.upgrade-fast-multipliers button{padding:6px 9px;border:1px solid #475569;border-radius:99px;background:#111827;color:#e2e8f0;font-size:9px;font-weight:900;cursor:pointer}
+.upgrade-fast-multipliers button:active{transform:scale(.96);border-color:#34d399}
+.upgrade-topup{position:relative;z-index:1;margin:8px 0;padding:9px 10px;border:1px solid #10b98155;border-radius:12px;background:linear-gradient(120deg,#064e3b55,#0f172a)}
+.upgrade-topup>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.upgrade-topup b{color:#a7f3d0;font-size:8px;letter-spacing:1px}
+.upgrade-topup strong{color:#6ee7b7;font-size:12px;font-variant-numeric:tabular-nums}
+.upgrade-topup input{width:100%;margin:8px 0 3px;accent-color:#10b981}
+.upgrade-topup input:disabled{opacity:.4}
+.upgrade-topup>small{display:block;color:#8296a5;font-size:7px;line-height:1.4}
+.upgrade-bottom-tabs{position:relative;z-index:1;display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+.upgrade-bottom-tabs button{padding:9px 8px;border:1px solid #334155;border-radius:10px;background:#0f172a;color:#94a3b8;font-size:9px;font-weight:900}
+.upgrade-bottom-tabs button.active{border-color:#38bdf8;background:linear-gradient(110deg,#0c4a6e,#1e3a8a);color:#e0f2fe;box-shadow:0 0 12px #38bdf833}
+.upgrade-grid{position:relative;z-index:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;max-height:238px;overflow:auto;padding:2px 2px 7px;overscroll-behavior:contain}
+.upgrade-grid-card{min-width:0;overflow:hidden;padding:5px;border:1px solid #334155;border-radius:11px;background:linear-gradient(155deg,#1e293b,#0b1220);color:#e2e8f0;text-align:center;cursor:pointer;transition:transform .18s,border-color .18s,box-shadow .18s}
+.upgrade-grid-card:active{transform:perspective(450px) rotateX(4deg) rotateY(-3deg) scale(.98)}
+.upgrade-grid-card.selected{border-color:#34d399;box-shadow:0 0 0 1px #34d39955,0 0 13px #10b98122}
+.upgrade-grid-card .gshop-art{height:75px;border:0;border-radius:8px;background:radial-gradient(circle,#334155,#111827 75%)}
+.upgrade-grid-card .gshop-art img,.upgrade-grid-card .gshop-art svg{max-height:68px;max-width:94%;filter:drop-shadow(0 5px 7px #000b)}
+.upgrade-grid-card>b{display:block;min-height:24px;margin:4px 0 2px;color:#f1f5f9;font-size:8px;line-height:1.3}
+.upgrade-grid-card>strong{display:block;color:#7dd3fc;font-size:9px}
+.upgrade-grid-card>small{display:block;margin-top:3px;color:#94a3b8;font-size:6px;letter-spacing:.6px}
+.upgrade-grid-empty{grid-column:1/-1;padding:18px 12px;text-align:center;color:#94a3b8;font-size:10px;line-height:1.5}
+.upgrade-pro-shell .upgrade-machine{margin-top:8px;padding:9px;border-color:#475569;background:linear-gradient(145deg,#111827,#090d16)}
+.upgrade-pro-shell .upgrade-result{min-height:42px;margin:0 0 7px;padding:5px;color:#cbd5e1;font-size:9px}
+.upgrade-pro-shell .upgrade-run{padding:12px 15px;border-color:#6ee7b7;background:linear-gradient(100deg,#10b981,#0e7490);color:#ecfdf5;font-size:12px;letter-spacing:1.3px;box-shadow:0 0 16px #10b98133}
+.upgrade-pro-shell .upgrade-warning{color:#94a3b8;font-size:7px}
+.upgrade-outcome-win{animation:upgrade-win-entry .55s cubic-bezier(.2,1.4,.4,1)}
+.upgrade-outcome-fail{animation:upgrade-fail-shake .28s ease-out}
+.upgrade-ledger{display:block;color:#6ee7b7;font-size:8px}
+@keyframes upgrade-win-entry{0%{transform:scale(.45);opacity:0;filter:brightness(2)}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1;filter:none}}
+@keyframes upgrade-fail-shake{0%,100%{transform:translateX(0);filter:grayscale(1)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+@media(max-width:420px){.avi-crash-stage{height:280px!important;min-height:280px!important}.avi-crash-stage .px-flight-hud>div{min-width:48px}.avi-flight-counter{font-size:25px}.avi-crash-stage .avi-launch-button{width:82px;height:82px}.upgrade-pro-shell{padding:8px}.upgrade-pro-shell .upgrade-visual-head h3{font-size:27px}.upgrade-pro-shell .upgrade-shop-link{padding:7px 8px;font-size:9px}.upgrade-duel-card{height:137px;padding:6px 3px}.upgrade-duel-card .upgrade-picked{height:113px}.upgrade-duel-card .gshop-art,.upgrade-duel-card .gshop-art img,.upgrade-duel-card .gshop-art svg{width:66px;height:66px;max-width:66px;max-height:66px}.upgrade-wheel{width:200px;height:200px}.upgrade-wheel-display{width:124px;height:124px}.upgrade-wheel-display>b{font-size:28px}.upgrade-grid{gap:5px;max-height:220px}.upgrade-grid-card{padding:4px}.upgrade-grid-card .gshop-art{height:65px}.upgrade-grid-card .gshop-art img,.upgrade-grid-card .gshop-art svg{max-height:60px}}
+@media(prefers-reduced-motion:reduce){.avi-propeller-icon,.avi-flight-counter.integer-pulse,.upgrade-duel-card .upgrade-picked-art{animation:none}.avi-crash-stage.avi-shake{animation:none}}
+.upgrade-duel-card{position:relative}
+.upgrade-duel-card.upgrade-transfer:after{content:"";position:absolute;z-index:5;left:32%;top:48%;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle,#ecfeff 0 12%,#38bdf8 30%,#2563eb 72%,transparent 74%);box-shadow:0 0 12px #38bdf8,0 0 28px #0ea5e9;animation:upgrade-energy-transfer .35s cubic-bezier(.2,.8,.2,1) forwards}
+.upgrade-duel-card.upgrade-receive{animation:upgrade-card-receive .45s cubic-bezier(.2,1.5,.4,1)}
+.upgrade-duel-card.upgrade-burned{animation:upgrade-card-burn .28s ease-out;filter:grayscale(1) brightness(.55)}
+.upgrade-loss-pixels{position:absolute;inset:10px;z-index:6;pointer-events:none}
+.upgrade-loss-pixels i{position:absolute;left:48%;top:48%;width:5px;height:5px;border-radius:1px;background:#cbd5e1;opacity:0;animation:upgrade-pixel-fall .8s ease-out forwards;animation-delay:calc(var(--i)*12ms);transform:translate(calc((var(--i)%5 - 2)*9px),calc((var(--i)/5 - 2)*8px))}
+@keyframes upgrade-energy-transfer{0%{transform:translate(0,0) scale(1.4);opacity:1}100%{transform:translate(170%, -85px) scale(.2);opacity:0}}
+@keyframes upgrade-card-receive{0%{transform:scale(1)}45%{transform:scale(1.12);filter:brightness(1.8)}100%{transform:scale(1);filter:none}}
+@keyframes upgrade-card-burn{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
+@keyframes upgrade-pixel-fall{0%{opacity:1;transform:translate(0,0) rotate(0)}100%{opacity:0;transform:translate(calc((var(--i)%5 - 2)*10px),calc(35px + (var(--i)/5)*10px)) rotate(160deg)}}
+.upgrade-wheel.is-fail #upgradeWinSector{fill:#ef4444;filter:drop-shadow(0 0 10px #ef4444aa)}
+.upgrade-wheel.is-win #upgradeWinSector{filter:drop-shadow(0 0 14px #10b981cc)}
+.upgrade-wheel.is-win:after{content:"";position:absolute;inset:0;border:4px solid #10b981;border-radius:50%;animation:upgrade-wheel-impact .5s ease-out forwards;pointer-events:none}
+@keyframes upgrade-wheel-impact{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.15);opacity:0}}
+@media(max-width:420px){.upgrade-energy-transfer{display:none}.upgrade-duel-card.upgrade-transfer:after{animation-name:upgrade-energy-transfer-mobile}}
+@keyframes upgrade-energy-transfer-mobile{to{transform:translate(90%,-70px) scale(.2);opacity:0}}
+/* Final alignment: the sector is a true angular ring and every shard has a safe pixel offset. */
+.upgrade-wheel #upgradeWinSector{transition:stroke-dasharray .4s cubic-bezier(.22,1,.36,1),stroke-dashoffset .3s ease}
+.upgrade-wheel.is-fail #upgradeWinSector{stroke:#ef4444;fill:none;filter:drop-shadow(0 0 10px #ef4444aa)}
+.upgrade-wheel.is-win #upgradeWinSector{filter:drop-shadow(0 0 14px #10b981cc)}
+.upgrade-wheel-display>b{max-width:118px;text-align:center}
+.upgrade-wheel.is-win .upgrade-wheel-display>b,.upgrade-wheel.is-fail .upgrade-wheel-display>b{font-size:18px;letter-spacing:-.4px}
+.upgrade-loss-pixels i{transform:translate(var(--x),var(--y));}
+@keyframes upgrade-pixel-fall{0%{opacity:1;transform:translate(var(--x),var(--y)) rotate(0)}100%{opacity:0;transform:translate(calc(var(--x) * 1.5),calc(35px + var(--y))) rotate(160deg)}}
+.avi-flight-status.bad{animation:avi-crash-badge .15s cubic-bezier(.2,1.4,.4,1)}
+@keyframes avi-crash-badge{0%{transform:translateX(-50%) scale(1.4);opacity:.4}100%{transform:translateX(-50%) scale(1);opacity:1}}
+.avi-crash-stage .avi-launch-button:disabled:not(.avi-cashout-ready){background:radial-gradient(circle at 35% 27%,#64748b,#334155 72%,#111827);border-color:#94a3b8;color:#cbd5e1;filter:grayscale(.35);box-shadow:0 0 0 2px #ffffff18,0 6px 18px #0008}
+
+/* Final upgrader polish: bridge the card gap with a visible energy transfer. */
+.upgrade-pointer{transform-box:view-box;transform-origin:50% 50%}
+.upgrade-duel-row.upgrade-flight-active:after{content:"";position:absolute;z-index:9;left:22%;top:51%;width:18px;height:18px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,#f0f9ff 0 12%,#38bdf8 28%,#2563eb 68%,transparent 74%);box-shadow:0 0 14px #38bdf8,0 0 32px #0ea5e9;animation:upgrade-energy-cross .35s cubic-bezier(.2,.8,.2,1) forwards}
+.upgrade-duel-card.upgrade-transfer:after{display:none}
+@keyframes upgrade-energy-cross{0%{left:22%;top:50%;opacity:0;transform:scale(.45)}12%{opacity:1;transform:scale(1.35)}78%{left:75%;top:31%;opacity:1;transform:scale(1)}100%{left:77%;top:29%;opacity:0;transform:scale(.2)}}
+.upgrade-duel-card.upgrade-receive:before{content:"";position:absolute;z-index:7;inset:-35% -60%;pointer-events:none;background:linear-gradient(112deg,transparent 42%,#ffffff08 46%,#ffffffa8 50%,#7dd3fc55 53%,transparent 59%);transform:translateX(-130%) rotate(8deg);animation:upgrade-shine-sweep .62s .08s ease-out forwards}
+@keyframes upgrade-shine-sweep{to{transform:translateX(130%) rotate(8deg)}}
+.upgrade-crack-overlay{position:absolute;z-index:5;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);overflow:visible;pointer-events:none;fill:none;stroke:#e2e8f0;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;opacity:0;filter:drop-shadow(0 0 3px #fff);animation:upgrade-crack-in .24s ease-out forwards}
+@keyframes upgrade-crack-in{0%{opacity:0;transform:scale(.92)}100%{opacity:.9;transform:scale(1)}}

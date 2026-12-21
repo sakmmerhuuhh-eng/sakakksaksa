@@ -85,6 +85,100 @@ def mult_at(t: float) -> int:
     return int(10_000 * math.exp(GROWTH * max(0.0, t)))
 
 
+# ---------------------------------------------------------------- Aviamasters
+# Аркадный раунд с фиксированной траекторией: игрок только выбирает ставку, самолёт сам
+# проходит AVI_STEPS «слотов» с бонусами/ракетами и либо садится на авианосец, либо падает в воду.
+# Счётчик раунда стартует с 10 единиц (= ставка). Бонусы: +1/+2/+5/+10 единиц, ×2…×5, ракета ÷2.
+# «Высота» h — скрытая энергия полёта: каждый слот её съедает AVI_DRIFT, бонусы поднимают, ракета
+# роняет. h ≤ 0 до авианосца = падение в океан. Параметры подобраны Monte-Carlo: RTP ≈ 97 %,
+# ~80 % раундов заканчиваются посадкой, максимум ×250.
+AVI_STEPS = 10
+AVI_UNIT0 = 10.0
+AVI_H0, AVI_HMAX, AVI_DRIFT, AVI_ROCKET_H = 1.0, 1.08, 0.03, 0.24
+AVI_MAX_X = 250.0
+AVI_KIND_W = (0.43, 0.25, 0.055, 0.265)                       # пусто, +, ×, ракета
+AVI_ADD = ((1, .60, .10), (2, .28, .14), (5, .10, .22), (10, .02, .30))     # значение, вес, прирост h
+AVI_MULT = ((2, .60, .20), (3, .26, .25), (4, .10, .30), (5, .04, .35))
+
+
+def _avi_pick(table, u: float):
+    for value, weight, lift in table:
+        if u < weight:
+            return value, lift
+        u -= weight
+    return table[-1][0], table[-1][2]
+
+
+def _avi_round_data(r: ArcadeRound) -> dict:
+    """Полностью детерминированный сценарий полёта из committed server_seed."""
+    n = AVI_STEPS
+    p = lambda i: (i + 1) / (n + 1)                          # позиция слота вдоль трассы 0…1
+    h, c = AVI_H0, AVI_UNIT0
+    events, path = [], [{"p": 0.0, "h": round(h, 4)}]
+    landed, crash_p, last_p = True, None, 0.0
+    for i in range(n):
+        h_arr = h - AVI_DRIFT
+        if h_arr <= 0:                                       # энергия кончилась между слотами
+            crash_p = last_p + (p(i) - last_p) * (h / AVI_DRIFT)
+            landed = False
+            break
+        h = h_arr
+        path.append({"p": round(p(i), 4), "h": round(h, 4)})
+        last_p = p(i)
+        u = fu(r.seed, r.client_seed, r.nonce, f"avi:kind:{i}")
+        v = fu(r.seed, r.client_seed, r.nonce, f"avi:val:{i}")
+        kind = None
+        if u >= AVI_KIND_W[0]:
+            if u < AVI_KIND_W[0] + AVI_KIND_W[1]:
+                kind = "add"
+            elif u < AVI_KIND_W[0] + AVI_KIND_W[1] + AVI_KIND_W[2]:
+                kind = "mult"
+            else:
+                kind = "rocket"
+        if kind is None:
+            continue
+        if kind == "add":
+            value, lift = _avi_pick(AVI_ADD, v)
+            c += value; h += lift
+        elif kind == "mult":
+            value, lift = _avi_pick(AVI_MULT, v)
+            c *= value; h += lift
+        else:
+            value = 2; c /= 2; h -= AVI_ROCKET_H
+        h = min(h, AVI_HMAX)
+        events.append({"i": i, "p": round(p(i), 4), "kind": kind, "value": value,
+                       "counter": round(c, 4), "h": round(h, 4)})
+        if h <= 0:                                           # ракета сбила самолёт
+            crash_p = p(i) + (p(i + 1) - p(i)) * 0.35
+            landed = False
+            break
+    if landed and h - AVI_DRIFT <= 0:                        # не дотянул до авианосца
+        crash_p = last_p + (1.0 - last_p) * (h / AVI_DRIFT)
+        landed = False
+    if landed:
+        path.append({"p": 1.0, "h": round(h - AVI_DRIFT, 4)})
+    mult = min(c / AVI_UNIT0, AVI_MAX_X) if landed else 0.0
+    return {"v": 2, "steps": n, "landed": landed, "crashed": not landed,
+            "crash_p": round(crash_p, 4) if crash_p is not None else None,
+            "events": events, "path": path, "unit0": AVI_UNIT0,
+            "counter": round(c, 4), "max_x": AVI_MAX_X, "capped": bool(landed and c / AVI_UNIT0 > AVI_MAX_X),
+            "final_x": round(mult, 4)}
+
+
+async def _avi_resolve(db, r: ArcadeRound, now: float):
+    """Совместимость: раунды старого формата (краш по таймеру) закрываются по времени."""
+    if r.state != "active":
+        return
+    data = json.loads(r.data)
+    if "crash_time" not in data:
+        await _finish(db, r, 0, 0, {**data, "crashed": True, "legacy": True})
+        return
+    elapsed = max(0.0, now - float(data.get("t0", now)))
+    crash_time = float(data.get("crash_time", 0.1))
+    if elapsed >= crash_time:
+        await _finish(db, r, 0, 0, {**data, "crashed": True, "duration": crash_time})
+
+
 # ---------------------------------------------------------------- основной баланс магазина
 def _cents(v) -> int:
     try:
@@ -142,6 +236,8 @@ async def _guard(db, uid: int):
     for a in active:
         if a.game == "crash":
             await _crash_resolve(db, a, time.time())
+        elif a.game == "aviamasters":
+            await _avi_resolve(db, a, time.time())
     if any(a.state == "active" for a in active):
         raise HTTPException(409, "Сначала завершите текущий раунд.")
 
@@ -197,6 +293,8 @@ def _view(r: ArcadeRound, bal: int) -> dict:
         out.update(auto=d.get("auto", 0) / 10_000, elapsed=round(time.time() - d["t0"], 3))
         if done:
             out.update(crash=d["crash"] / 10_000, cash=d.get("cash", 0) / 10_000)
+    elif r.game == "aviamasters":
+        out["result"] = d
     else:
         out["result"] = d
     if done:
@@ -250,6 +348,8 @@ def make_arcade_router(auth_user) -> APIRouter:
                 for a in active:
                     if a.game == "crash":
                         await _crash_resolve(db, a, time.time())
+                    elif a.game == "aviamasters":
+                        await _avi_resolve(db, a, time.time())
                 bal = await _bal(db, uid)
                 cur = next((a for a in active if a.state == "active"), None)
                 return {"balance": bal / 100, "active": _view(cur, bal) if cur else None,
@@ -451,70 +551,14 @@ def make_arcade_router(auth_user) -> APIRouter:
 
     @router.post("/avi")
     async def aviamasters(request: Request):
-        """Полёт с выбором угла: ветер, посадка и столкновения фиксируются сервером."""
+        """Aviamasters: раунд целиком считается на сервере. Кэшаута нет — клиент лишь проигрывает сценарий."""
         uid = (await auth_user(request))["id"]
         data = await request.json()
         bet, rid = _cents(data.get("bet")), _rid(data)
-        try:
-            angle = int(data.get("angle", 42))
-        except (TypeError, ValueError):
-            raise HTTPException(400, "Угол должен быть целым числом от 15° до 75°.")
-        if not 15 <= angle <= 75:
-            raise HTTPException(400, "Угол должен быть от 15° до 75°.")
 
         def compute(r):
-            # Ветер случайный, но воспроизводимый по seed раунда.
-            wind = ((fi(r.seed, r.client_seed, r.nonce, "avi:wind") % 2401) / 100) - 12.0
-            target_angle = 42.0 + wind
-            angle_error = angle - target_angle
-            radians = math.radians(angle)
-            peak = max(.08, min(.40, .62 * math.tan(radians) / math.pi))
-            drift = max(-.22, min(.22, angle_error / 45.0 * .20))
-            boost = 0.0
-            last_at = 0.0
-            events = []
-            crashed = False
-            bonus_mult = 1.0
-            count = 7
-            reference_peak = max(.08, min(.40, .62 * math.tan(math.radians(42)) / math.pi))
-            for i in range(count):
-                z = fi(r.seed, r.client_seed, r.nonce, f"avi:event:{i}")
-                at = round(.13 + i * .108, 3)
-                lane = ((z >> 12) % 3001) / 10000.0 - .15
-                boost *= math.exp(-((at - last_at) * 6.6) * .58)
-                last_at = at
-                reference_y = .745 - reference_peak * math.sin(math.pi * at)
-                event_y = reference_y + lane
-                curve_y = .745 - peak * math.sin(math.pi * at) + drift * at * at + boost
-                kind_code = z % 100
-                kind = "rocket" if kind_code < 23 else ("multi" if (z // 101) % 2 else "add")
-                value = ([2, 3, 5, 10][(z // 313) % 4] if kind == "multi"
-                         else [2, 5, 10, 20][(z // 719) % 4] if kind == "add" else 0)
-                hit = (not crashed) and abs(event_y - curve_y) <= .052
-                # Для столкновения центр облака/ракеты ставится точно на линию полёта,
-                # чтобы клиентская анимация показывала реальный визуальный контакт.
-                visual_y = curve_y if hit else event_y
-                ev = {"at": at, "kind": kind, "value": value,
-                      "y": round(max(.12, min(.82, visual_y)), 4), "hit": hit}
-                events.append(ev)
-                if hit and kind == "rocket":
-                    crashed = True
-                elif hit:
-                    # Бонусное облако подхватывает самолёт и даёт небольшую подъёмную силу.
-                    boost -= .026
-                    if kind == "multi":
-                        bonus_mult = min(5.0, bonus_mult * value)
-                    else:
-                        bonus_mult = min(5.0, bonus_mult + value / 100.0)
-            # Полоса посадки имеет допуск по углу; ветер сдвигает оптимальное значение.
-            landed = (not crashed) and abs(angle_error) <= 6.0
-            mult = min(5.0, bonus_mult) if landed else 0.0
-            payout_mult = int(round(mult * 10_000))
-            return payout_mult, {
-                "angle": angle, "wind": round(wind, 1), "target_angle": round(target_angle, 1),
-                "landed": landed, "crashed": crashed, "angle_error": round(angle_error, 1),
-                "events": events, "flight_mult": mult, "landing_tolerance": 6.0, "max_multiplier": 5.0,
-            }
+            d = _avi_round_data(r)
+            return int(round(d["final_x"] * 10_000)), d
         return await _instant(uid, "aviamasters", bet, rid, compute)
 
     @router.post("/ice")
@@ -577,7 +621,7 @@ def make_arcade_router(auth_user) -> APIRouter:
         image_url = (f"https://cdn.jsdelivr.net/gh/ssamy2/TG_Photos@main/webp/by_name/{sticker[4:]}.webp"
                      if sticker.startswith("cdn:") else "")
         current = (catalog_by_key or {}).get(item.gift_key) or {}
-        return {"id": item.id, "key": item.gift_key, "name": item.gift_name,
+        return {"id": item.id, "number": item.id, "key": item.gift_key, "name": item.gift_name,
                 # Show current collection-floor valuation in the UI, but preserve
                 # the original paid amount separately for the user's history.
                 "price": float(current.get("price", item.price / 100)),
@@ -675,12 +719,16 @@ def make_arcade_router(auth_user) -> APIRouter:
 
     @router.post("/gift-upgrade")
     async def gift_upgrade(request: Request):
-        uid = int((await auth_user(request))["id"])
+        uid = int((await auth_user(request))["id"] )
         data = await request.json()
         try:
             source_id = int(data.get("source_id"))
-        except (TypeError, ValueError):
-            raise HTTPException(400, "Выберите предмет для апгрейда.")
+            topup_cents = int((Decimal(str(data.get("topup", 0))) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        except Exception:
+            raise HTTPException(400, "Проверьте предмет и сумму доплаты.")
+        if topup_cents < 0 or topup_cents > MAX_BET:
+            raise HTTPException(400, "Доплата должна быть от 0 до 10 000 ₴.")
+        invert = bool(data.get("invert", False))
         target_key, request_id = str(data.get("target_key") or ""), _gift_request_id(data)
         catalog = await _gift_catalog()
         target = next((x for x in catalog if x["key"] == target_key), None)
@@ -693,14 +741,39 @@ def make_arcade_router(auth_user) -> APIRouter:
                     if previous.user_id != uid or previous.action != "upgrade":
                         raise HTTPException(409, "Идентификатор уже использован.")
                     return json.loads(previous.details)
+                await _prep(db, uid)
                 source = await db.scalar(select(UserGift).where(UserGift.id == source_id, UserGift.user_id == uid,
                                                                  UserGift.state == "owned").with_for_update())
                 if not source:
                     raise HTTPException(404, "Предмет уже использован или отсутствует.")
                 source_market = next((x for x in catalog if x["key"] == source.gift_key), None)
                 source_value_cents = int(source_market["price_cents"]) if source_market else int(source.price)
-                chance = min(9000, max(300, int(source_value_cents * 9000 / max(1, target["price_cents"]))))
-                success = secrets.randbelow(10_000) < chance
+                effective_value = source_value_cents + topup_cents
+                target_value = max(1, int(target["price_cents"]))
+                # 5% house edge; clamp to the requested 1%-80% window.
+                chance_bp = min(8000, max(100, int(round(effective_value / target_value * 9500))))
+                roll = secrets.randbelow(10_000)
+                success = roll < chance_bp
+                chance_angle = chance_bp / 10_000 * 360
+                sector_start = 180.0 if invert else 0.0
+                if success:
+                    if secrets.randbelow(100) < 20:
+                        edge_max = max(1.5, min(4.0, chance_angle / 2 - .05))
+                        edge = 1.5 + secrets.randbelow(max(1, int((edge_max - 1.5) * 100 + 1))) / 100
+                        offset = edge if secrets.randbelow(2) == 0 else chance_angle - edge
+                    else:
+                        offset = 1.5 + secrets.randbelow(max(1, int(max(2.0, chance_angle - 3.0) * 100))) / 100
+                        offset = min(chance_angle - 1.5, offset)
+                else:
+                    dark_width = max(1.0, 360.0 - chance_angle)
+                    if secrets.randbelow(100) < 25:
+                        offset = chance_angle + 1.5 + secrets.randbelow(151) / 100
+                    else:
+                        offset = chance_angle + 1.5 + secrets.randbelow(max(1, int(max(2.0, dark_width - 3.0) * 100))) / 100
+                    offset = min(359.5, offset)
+                target_angle = (sector_start + offset) % 360.0
+                if topup_cents:
+                    await _debit(db, uid, topup_cents)
                 source.state = "burned"
                 source.equipped_slot = -1
                 upgraded = None
@@ -710,7 +783,10 @@ def make_arcade_router(auth_user) -> APIRouter:
                                         sticker_animated=target["animated"], rarity=target["rarity"], equipped_slot=-1, created_at=utcnow())
                     db.add(upgraded)
                     await db.flush()
-                result = {"ok": True, "success": success, "chance": round(chance / 100, 2),
+                result = {"ok": True, "success": success, "chance": round(chance_bp / 100, 2),
+                          "chance_angle": round(chance_angle, 3), "roll": round(roll / 100, 2),
+                          "target_angle": round(target_angle, 3), "invert": invert,
+                          "topup": topup_cents / 100, "effective_value": effective_value / 100,
                           "source_name": source.gift_name, "target_name": target["name"],
                           "item": _gift_item_view(upgraded, {x["key"]: x for x in catalog}) if upgraded else None,
                           "balance": (await _bal(db, uid)) / 100}

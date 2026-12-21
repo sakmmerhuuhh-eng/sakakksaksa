@@ -1,0 +1,55 @@
+/* OWERPASS · Aviamasters (2D canvas-версия) */
+.am-shell{--am-line:rgba(140,196,255,.2)}
+.am-stage{position:relative;aspect-ratio:16/10;border-radius:20px;overflow:hidden;border:1px solid rgba(140,200,255,.32);background:#2a86e0;box-shadow:0 22px 50px #0007,inset 0 1px rgba(255,255,255,.25);isolation:isolate;touch-action:manipulation}
+.am-stage canvas{display:block;width:100%;height:100%}
+.am-hud{position:absolute;left:10px;top:10px;z-index:2;pointer-events:none}
+.am-tele{display:flex;gap:6px}
+.am-tele>div{min-width:74px;padding:6px 10px 7px;border:1px solid rgba(255,255,255,.2);border-radius:13px;background:rgba(9,20,44,.7);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 6px 16px #0004}
+.am-tele small{display:block;color:#9fc4ec;font-size:8px;font-weight:800;letter-spacing:1.1px}
+.am-tele b{display:block;margin-top:2px;color:#fff;font-size:15px;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap}
+.am-tele .am-x.up b{color:#6dffb0;text-shadow:0 0 12px #2cffa066}.am-tele .am-x.down b{color:#ff8e9a}
+.am-status{position:absolute;right:10px;top:10px;z-index:2;padding:7px 12px;border-radius:999px;background:rgba(9,20,44,.72);border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(6px);color:#d8ecff;font-size:10px;font-weight:900;letter-spacing:1.2px;pointer-events:none}
+.am-status.good{color:#6dffb0;border-color:#4ff0a366}.am-status.bad{color:#ff8e9a;border-color:#ff6a7866}
+.am-track{position:absolute;left:14px;right:14px;bottom:9px;z-index:2;height:8px;border-radius:99px;background:rgba(6,20,46,.55);border:1px solid rgba(255,255,255,.28);pointer-events:none}
+.am-track i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:99px;background:linear-gradient(90deg,#46e3ff,#6dffb0)}
+.am-track em{position:absolute;top:50%;left:0;width:34px;height:20px;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 3px #0008)}
+.am-track em svg{display:block;width:100%;height:100%}
+.am-track .s,.am-track .f{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;transform:translate(-50%,-50%);background:#fff;border:3px solid #17213d}
+.am-track .s{left:0}.am-track .f{left:100%;background:#ffd23f}
+.am-banner{position:absolute;left:50%;top:27%;z-index:4;min-width:200px;max-width:88%;padding:11px 24px 12px;border-radius:24px;text-align:center;opacity:0;pointer-events:none;transform:translate(-50%,-50%) scale(.78);transition:opacity .28s,transform .38s cubic-bezier(.2,1.4,.4,1);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 22px 50px #0008}
+.am-banner.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.am-banner small{display:block;font-size:11px;font-weight:900;letter-spacing:2px;color:#ffffffcc}
+.am-banner b{display:block;margin:3px 0 2px;white-space:nowrap;font-size:clamp(24px,6vw,38px);font-weight:900;line-height:1.05;color:#fff;text-shadow:0 3px 16px #0006;font-variant-numeric:tabular-nums}
+.am-banner span{display:block;font-size:13px;font-weight:800;color:#ffffffd9}
+.am-banner.win{background:linear-gradient(150deg,rgba(14,138,92,.93),rgba(6,70,64,.95));border:2px solid #77ffbd}
+.am-banner.meh{background:linear-gradient(150deg,rgba(176,116,16,.93),rgba(98,58,8,.95));border:2px solid #ffd27a}
+.am-banner.lose{background:linear-gradient(150deg,rgba(170,34,56,.93),rgba(82,14,34,.95));border:2px solid #ff8d9b}
+.am-controls{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin:11px 0 9px}
+.am-speed{display:flex;align-items:center;gap:6px}
+.am-speed small{margin-right:4px;color:#8fb2d6;font-size:9px;font-weight:800;letter-spacing:1.2px}
+.am-speed button{display:grid;place-items:center;width:42px;height:38px;padding:0;border:1px solid var(--am-line);border-radius:12px;background:linear-gradient(145deg,rgba(26,48,78,.9),rgba(12,24,44,.95));color:#8fb5da;cursor:pointer;transition:transform .12s,background .15s,color .15s,border-color .15s}
+.am-speed button svg{width:23px;height:23px}
+.am-speed button:hover{transform:translateY(-1px);color:#d6ebff}
+.am-speed button.on{color:#fff;border-color:#7fd0ff;background:linear-gradient(145deg,#2a7fd8,#1b4fa6);box-shadow:0 6px 18px #2a7fd866}
+.am-hist{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;min-height:24px}
+.am-hist i{font-style:normal;padding:4px 9px;border-radius:99px;font-size:11px;font-weight:900;font-variant-numeric:tabular-nums}
+.am-hist .w{color:#7dffc4;background:#17b87a22;border:1px solid #17b87a55}.am-hist .m{color:#ffd27a;background:#e8a31622;border:1px solid #e8a31655}.am-hist .l{color:#ff9aa9;background:#e8355f22;border:1px solid #e8355f55}
+.am-legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.am-legend>div{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px 9px;text-align:center;border:1px solid var(--am-line);border-radius:15px;background:linear-gradient(160deg,rgba(24,44,72,.75),rgba(11,22,40,.85))}
+.am-legend svg{width:38px;height:38px;filter:drop-shadow(0 4px 6px #0006)}
+.am-legend b{color:#f1f7ff;font-size:13px;font-weight:900;letter-spacing:.3px}
+.am-legend small{color:#8fa9c6;font-size:10px;line-height:1.25}
+.am-go{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:11px;padding:16px 18px;border:0;border-radius:17px;cursor:pointer;color:#04180f;font:900 17px/1 inherit;letter-spacing:2px;background:linear-gradient(110deg,#43f2b4,#12c18a);box-shadow:0 10px 26px #1ee8a444,inset 0 1px #ffffff77;transition:transform .12s,filter .15s,box-shadow .15s}
+.am-go svg{width:25px;height:25px;transform:rotate(45deg)}
+.am-go:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.07)}.am-go:active:not(:disabled){transform:scale(.98)}
+.am-go:disabled{opacity:.55;cursor:wait;filter:saturate(.6)}
+.am-go.busy{background:linear-gradient(110deg,#6f88a8,#506c8d);color:#e9f3ff;box-shadow:none}
+.am-busy .px-bet{opacity:.5;pointer-events:none}
+.am-fair{margin-left:6px;padding:3px 9px;border:1px solid #5b7a99;border-radius:99px;background:transparent;color:#9fc4ec;font-size:10px;cursor:pointer}
+@media(max-width:520px){
+  .am-banner{top:24%}
+  .am-tele{gap:4px}.am-tele>div{min-width:0;padding:5px 7px}.am-tele b{font-size:12px}.am-tele small{font-size:7px}
+  .am-status{font-size:8px;padding:5px 9px}.am-speed button{width:38px;height:36px}.am-legend small{font-size:9px}
+  .am-banner{padding:12px 18px;min-width:180px}
+}
+@media(prefers-reduced-motion:reduce){.am-banner{transition:opacity .2s}}
